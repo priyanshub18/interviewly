@@ -15,41 +15,37 @@ http.route({
       throw new Error("Missing CLERK_WEBHOOK_SECRET environment variable");
     }
 
-    const svix_id = request.headers.get("svix-id");
-    const svix_signature = request.headers.get("svix-signature");
-    const svix_timestamp = request.headers.get("svix-timestamp");
+    const svixId = request.headers.get("svix-id");
+    const svixSignature = request.headers.get("svix-signature");
+    const svixTimestamp = request.headers.get("svix-timestamp");
 
-    if (!svix_id || !svix_signature || !svix_timestamp) {
-      return new Response("No svix headers found", {
+    if (!svixId || !svixSignature || !svixTimestamp) {
+      return new Response("Missing svix verification headers", {
         status: 400,
       });
     }
 
-    const payload = await request.json();
-    const body = JSON.stringify(payload);
-
+    const body = await request.text();
     const wh = new Webhook(webhookSecret);
     let evt: WebhookEvent;
 
     try {
       evt = wh.verify(body, {
-        "svix-id": svix_id,
-        "svix-timestamp": svix_timestamp,
-        "svix-signature": svix_signature,
+        "svix-id": svixId,
+        "svix-timestamp": svixTimestamp,
+        "svix-signature": svixSignature,
       }) as WebhookEvent;
     } catch (err) {
-      console.error("Error verifying webhook:", err);
-      return new Response("Error occurred", { status: 400 });
+      console.error("Error verifying Clerk webhook:", err);
+      return new Response("Invalid webhook signature", { status: 400 });
     }
 
-    const eventType = evt.type;
-
-    if (eventType === "user.created") {
+    if (evt.type === "user.created" || evt.type === "user.updated") {
       const { id, email_addresses, first_name, last_name, image_url } =
         evt.data;
 
-      const email = email_addresses[0].email_address;
-      const name = `${first_name || ""} ${last_name || ""}`.trim();
+      const email = email_addresses?.[0]?.email_address ?? "";
+      const name = `${first_name || ""} ${last_name || ""}`.trim() || email.split("@")[0] || "User";
 
       try {
         await ctx.runMutation(api.users.syncUser, {
@@ -58,11 +54,9 @@ http.route({
           name,
           image: image_url,
         });
-
-        // await ctx.runMutation()
       } catch (error) {
-        // //console.log("Error creating user:", error);
-        return new Response("Error creating user", { status: 500 });
+        console.error("Error syncing user from Clerk webhook:", error);
+        return new Response("Error syncing user", { status: 500 });
       }
     }
 

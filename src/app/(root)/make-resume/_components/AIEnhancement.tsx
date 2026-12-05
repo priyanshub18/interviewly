@@ -183,7 +183,7 @@ const AIEnhancement = ({
         </p>
         <p>• Include relevant keywords from the job description</p>
         <p>
-          • Keep your content honest and authentic - AI enhances, doesn't
+          • Keep your content honest and authentic - AI enhances, doesn&apos;t
           fabricate
         </p>
         <p>• Review and customize the enhanced content to match your voice</p>

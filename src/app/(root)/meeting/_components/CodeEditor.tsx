@@ -1,5 +1,6 @@
 import { CODING_QUESTIONS01, LANGUAGES } from "@/constants";
-import { useState } from "react";
+import Image from "next/image";
+import { useEffect, useMemo, useState } from "react";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -31,35 +32,46 @@ import convertQuestionFormat from "../utils";
 import { useUserRoles } from "@/hooks/useUserRoles";
 
 function CodeEditor({ questions }: { questions: any }) {
-  let CODING_QUESTIONS = convertQuestionFormat(questions);
-  if (questions.length === 0) {
-    CODING_QUESTIONS = CODING_QUESTIONS01;
-  }
-  const { isInterviewer, isCandidate } = useUserRoles();
+  const CODING_QUESTIONS = useMemo(() => {
+    const converted = convertQuestionFormat(questions);
+    return converted.length > 0 ? converted : CODING_QUESTIONS01;
+  }, [questions]);
+
+  const { isCandidate } = useUserRoles();
   const [selectedQuestion, setSelectedQuestion] = useState(CODING_QUESTIONS[0]);
   const [language, setLanguage] = useState<
     "javascript" | "python" | "java" | "cpp"
   >(LANGUAGES[0].id);
-  const [code, setCode] = useState(selectedQuestion?.starterCode[language]);
+  const [code, setCode] = useState(selectedQuestion?.starterCode[language] || "");
   const [activeSection, setActiveSection] = useState<
     "examples" | "constraints" | null
   >(null);
   const { theme } = useTheme();
 
+  useEffect(() => {
+    if (CODING_QUESTIONS.length > 0) {
+      setSelectedQuestion((prev) => {
+        const match = CODING_QUESTIONS.find((q) => q.id === prev?.id);
+        return match ?? CODING_QUESTIONS[0];
+      });
+    }
+  }, [CODING_QUESTIONS]);
+
   const isDarkMode = theme === "dark";
 
   const handleQuestionChange = (questionId: string) => {
-    const question = CODING_QUESTIONS.find((q) => q.id === questionId)!;
+    const question = CODING_QUESTIONS.find((q) => q.id === questionId);
+    if (!question) return;
     setSelectedQuestion(question);
-    setCode(question.starterCode[language]);
+    setCode(question.starterCode[language] || "");
     setActiveSection(null);
   };
 
   const handleLanguageChange = (
-    newLanguage: "javascript" | "python" | "java",
+    newLanguage: "javascript" | "python" | "java" | "cpp",
   ) => {
     setLanguage(newLanguage);
-    setCode(selectedQuestion.starterCode[newLanguage]);
+    setCode(selectedQuestion?.starterCode[newLanguage] || "");
   };
 
   const fadeInUpVariants = {
@@ -178,9 +190,11 @@ function CodeEditor({ questions }: { questions: any }) {
                           className="focus:bg-blue-100 focus:text-blue-900"
                         >
                           <div className="flex items-center gap-2">
-                            <img
+                            <Image
                               src={`/${lang.id}.png`}
                               alt={lang.name}
+                              width={20}
+                              height={20}
                               className="w-5 h-5 object-contain"
                             />
                             {lang.name}

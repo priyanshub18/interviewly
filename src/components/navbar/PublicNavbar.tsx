@@ -25,20 +25,18 @@ export default function PublicNavbar() {
     if (path.includes('#')) {
       const [basePath, sectionId] = path.split('#');
       
-      // If we're not on the home page, first navigate to it
+      // If we're not on the home page, navigate to the section anchor directly
       if (window.location.pathname !== '/') {
-        router.push('/').then(() => {
-          // After navigation, try to scroll to the section
-          setTimeout(() => {
-            const element = document.getElementById(sectionId);
-            if (element) {
-              element.scrollIntoView({
-                behavior: 'smooth',
-                block: 'start'
-              });
-            }
-          }, 100); // Small delay to ensure the page has loaded
-        });
+        router.push(`/${sectionId ? `#${sectionId}` : ''}`);
+        setTimeout(() => {
+          const element = document.getElementById(sectionId);
+          if (element) {
+            element.scrollIntoView({
+              behavior: 'smooth',
+              block: 'start',
+            });
+          }
+        }, 300);
       } else {
         // If we're already on the home page, just scroll
         const element = document.getElementById(sectionId);

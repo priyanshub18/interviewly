@@ -28,17 +28,19 @@ function MeetingSetup({ onSetupComplete }: { onSetupComplete: () => void }) {
 
   const call = useCall();
 
-  if (!call) return null;
-
   useEffect(() => {
+    if (!call) return;
     if (isCameraDisabled) call.camera.disable();
     else call.camera.enable();
-  }, [isCameraDisabled, call.camera]);
+  }, [isCameraDisabled, call]);
 
   useEffect(() => {
+    if (!call) return;
     if (isMicDisabled) call.microphone.disable();
     else call.microphone.enable();
-  }, [isMicDisabled, call.microphone]);
+  }, [isMicDisabled, call]);
+
+  if (!call) return null;
 
   const handleJoin = async () => {
     setIsJoining(true);
@@ -68,7 +70,7 @@ function MeetingSetup({ onSetupComplete }: { onSetupComplete: () => void }) {
     visible: {
       y: 0,
       opacity: 1,
-      transition: { type: "spring", stiffness: 100 },
+      transition: { type: "spring" as const, stiffness: 100 },
     },
   };
 

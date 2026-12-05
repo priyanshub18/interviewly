@@ -1,6 +1,12 @@
-import { resend } from "./resend";
-
+import { getResendClient, getResendFromEmail } from "./resend";
 import EmailTemplate from "../../emails/interview-scheduling";
+
+export interface EmailSendResult {
+  success: boolean;
+  message: string;
+  id?: string;
+}
+
 export async function sendScheduledEmail(
   candidateName: string,
   position: string,
@@ -8,13 +14,21 @@ export async function sendScheduledEmail(
   interviewDate: string,
   interviewTime: string,
   interviewFormat: string,
-): Promise<any> {
+): Promise<EmailSendResult> {
+  const resend = getResendClient();
+  if (!resend) {
+    console.warn("RESEND_API_KEY is not configured; skipping interview email.");
+    return {
+      success: false,
+      message: "Email service is not configured (missing RESEND_API_KEY)",
+    };
+  }
+
   try {
-    //console.log("Email", email);
-    await resend.emails.send({
-      from: "admin@priyanshubhardwaj.site",
+    const { data, error } = await resend.emails.send({
+      from: getResendFromEmail(),
       to: email,
-      subject: "Interview Scheduled Successfully",
+      subject: `Interview Scheduled: ${position}`,
       react: EmailTemplate({
         candidateName,
         position,
@@ -23,15 +37,25 @@ export async function sendScheduledEmail(
         interviewFormat,
       }),
     });
+
+    if (error) {
+      console.error("Resend error sending scheduled interview email:", error);
+      return {
+        success: false,
+        message: error.message || "Failed to send scheduled interview email",
+      };
+    }
+
     return {
       success: true,
-      message: "Verification email sent",
+      message: "Interview confirmation email sent",
+      id: data?.id,
     };
   } catch (emailError) {
-    //console.log(emailError);
+    console.error("Unexpected error sending scheduled interview email:", emailError);
     return {
       success: false,
-      message: "Failed to send verification email",
+      message: "Failed to send interview confirmation email",
     };
   }
 }

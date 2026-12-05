@@ -35,7 +35,6 @@ import QuizLoader from "./_components/QuizLoader";
 import axios from "axios";
 import { Button } from "@/components/ui/button";
 import { useUser } from "@clerk/nextjs";
-import { title } from "process";
 import { useMutation } from "convex/react";
 import { api } from "../../../../../convex/_generated/api";
 import { useSavingToast } from "./_components/useSavingToast";
@@ -130,11 +129,15 @@ export default function QuizUI() {
 
       const questionsData = demoQuestions.map((q, idx) => {
         const answer = quizResults.answers[idx];
+        const selectedText =
+          answer && answer.selectedAnswer !== null
+            ? (q.options[answer.selectedAnswer] ?? "Skipped")
+            : "Skipped";
         return {
           id: `q-${idx + 1}`,
           question: q.question,
-          yourAnswer: answer ? q.options[answer.selectedAnswer] : "Skipped",
-          correctAnswer: q.options[q.correct],
+          yourAnswer: selectedText,
+          correctAnswer: q.options[q.correct] ?? "",
           isCorrect: answer ? answer.isCorrect : false,
           timeSpent: formatTime(quizResults.questionTimes[idx] || 0),
         };
@@ -161,18 +164,31 @@ export default function QuizUI() {
         ],
       };
 
+      if (!user) {
+        toast.error("Please sign in to save quiz results");
+        endSaving(false);
+        setIsSaving(false);
+        return null;
+      }
+
       const res = await axios.post("/api/get-user-personal", req_body);
-      console.log("Response from get-user-personal:", res.data);
       if (res.data.error) {
         toast.error(res.data.error);
-        return;
+        endSaving(false);
+        setIsSaving(false);
+        return null;
       }
 
       const strongAreas = res.data.strong_topics || [];
       const weakAreas = res.data.weak_topics || [];
       const recommendedResources = res.data.study_materials || [];
 
-      badges = [...badges, ...(res.data.badges?.map((b) => b.title) || [])];
+      badges = [
+        ...badges,
+        ...(res.data.badges?.map((b: { title?: string } | string) =>
+          typeof b === "string" ? b : b.title || "",
+        ).filter(Boolean) || []),
+      ];
 
       const quizRecord = {
         userId: user.id,
@@ -219,6 +235,8 @@ export default function QuizUI() {
   const difficulties = ["easy", "medium", "hard"];
   const questionTypes = ["multiple-choice", "true-false"];
 
+  const handleTimeUpRef = useRef<() => void>(() => {});
+
   // Initialize timer when question changes
   useEffect(() => {
     if (quizStarted && !quizFinished) {
@@ -241,7 +259,7 @@ export default function QuizUI() {
           if (prevTime <= 1) {
             // Time's up - auto-select no answer and move to next
             clearInterval(timerRef.current);
-            handleTimeUp();
+            handleTimeUpRef.current();
             return 0;
           }
           return prevTime - 1;
@@ -252,7 +270,13 @@ export default function QuizUI() {
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [currentQuestion, quizStarted, quizFinished, quizConfig.difficulty]);
+  }, [
+    currentQuestion,
+    quizStarted,
+    quizFinished,
+    quizConfig.difficulty,
+    quizConfig.timePerQuestion,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -282,6 +306,7 @@ export default function QuizUI() {
       handleNextQuestion();
     }, 1500);
   };
+  handleTimeUpRef.current = handleTimeUp;
   const generateQuiz = async () => {
     if (
       !quizConfig.topic.trim() ||
@@ -407,17 +432,8 @@ export default function QuizUI() {
     };
 
     setAnswerTrackingData((prevData) => [...prevData, trackingData]);
-
-    // Optional: console log for debugging
-    console.log("Answer recorded:", trackingData);
-
-    setTimeout(() => {
-      setShowResult(true);
-    }, 500);
     setSelectedAnswer(index);
     setShowResult(true);
-
-    // Add this code to track answer data
   };
 
   const handleNextQuestion = () => {
@@ -522,8 +538,8 @@ export default function QuizUI() {
               <div className="absolute inset-0 rounded-2xl bg-gradient-to-r from-blue-600/20 to-purple-600/20 opacity-0 group-hover:opacity-100 transition-opacity duration-300 -z-10" />
             </div>
             <p className="text-gray-400 mt-3 text-sm">
-              Be specific for better questions (e.g. "JavaScript Promises"
-              instead of just "JavaScript")
+              Be specific for better questions (e.g. &quot;JavaScript Promises&quot;
+              instead of just &quot;JavaScript&quot;)
             </p>
           </motion.div>
 

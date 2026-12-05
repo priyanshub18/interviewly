@@ -1,71 +1,54 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import {
+  getCurrentUser,
+  getOrCreateFlashcardDeck,
+  requireUser,
+} from "./lib/db";
 
+/**
+ * Normalized Flashcards API backed by `flashcardDecks` (1:N) + `flashcardItems`.
+ * Replaces the legacy 1-doc-per-user embedded array anti-pattern while preserving
+ * full compatibility with the Flashcards UI.
+ */
 export const createFlashcard = mutation({
   args: {
-    userId: v.string(),
+    userId: v.optional(v.string()),
     title: v.string(),
     question: v.string(),
     answer: v.string(),
     category: v.string(),
   },
-
   handler: async (ctx, args) => {
-    const { userId, title, question, answer, category } = args;
+    const user = await requireUser(ctx);
+    const { title, question, answer, category } = args;
 
-    // Step 1: Check if user exists
-    let userDoc = await ctx.db
-      .query("flashcards")
-      .withIndex("by_user", (q) => q.eq("user", userId))
-      .unique();
+    const deckId = await getOrCreateFlashcardDeck(ctx, user._id, category);
 
-    // Step 2: Create new user if they don't exist
-    if (!userDoc) {
-      await ctx.db.insert("flashcards", {
-        user: userId,
-        categories: [category],
-        flashcards: [
-          {
-            title,
-            question,
-            answer,
-            category,
-          },
-        ],
-      });
-      return { status: "User created and flashcard added." };
-    }
+    const existingInDeck = await ctx.db
+      .query("flashcardItems")
+      .withIndex("by_user_and_deck", (q) =>
+        q.eq("userRef", user._id).eq("deckId", deckId),
+      )
+      .collect();
 
-    const existingFlashcards = userDoc.flashcards ?? [];
-
-    const duplicate = existingFlashcards.find(
-      (fc) =>
-        fc.title === title &&
-        fc.question === question &&
-        fc.category === category,
+    const duplicate = existingInDeck.find(
+      (fc) => fc.title === title && fc.question === question,
     );
 
     if (duplicate) {
       return { status: "Duplicate flashcard exists. Not added. error" };
     }
 
-    const updatedFlashcards = [
-      ...existingFlashcards,
-      {
-        title,
-        question,
-        answer,
-        category,
-      },
-    ];
-
-    const updatedCategories = userDoc.categories?.includes(category)
-      ? userDoc.categories
-      : [...(userDoc.categories ?? []), category];
-
-    await ctx.db.patch(userDoc._id, {
-      flashcards: updatedFlashcards,
-      categories: updatedCategories,
+    const now = Date.now();
+    await ctx.db.insert("flashcardItems", {
+      userRef: user._id,
+      deckId,
+      title,
+      question,
+      answer,
+      createdAt: now,
+      updatedAt: now,
     });
 
     return { status: "Flashcard added successfully." };
@@ -73,85 +56,97 @@ export const createFlashcard = mutation({
 });
 
 export const getFlashcardsByUser = query({
-  args: { userId: v.string() },
-  handler: async (ctx, args) => {
-    const { userId } = args;
-    const userDoc = await ctx.db
-      .query("flashcards")
-      .withIndex("by_user", (q) => q.eq("user", userId))
-      .first();
+  args: { userId: v.optional(v.string()) },
+  handler: async (ctx) => {
+    const user = await getCurrentUser(ctx);
+    if (!user) return [];
 
-    if (!userDoc) return [];
+    const [decks, items] = await Promise.all([
+      ctx.db
+        .query("flashcardDecks")
+        .withIndex("by_user_ref", (q) => q.eq("userRef", user._id))
+        .collect(),
+      ctx.db
+        .query("flashcardItems")
+        .withIndex("by_user_ref", (q) => q.eq("userRef", user._id))
+        .collect(),
+    ]);
 
-    return userDoc.flashcards;
+    const deckNameById = new Map(decks.map((d) => [d._id, d.name]));
+
+    return items.map((item) => ({
+      _id: item._id,
+      deckId: item.deckId,
+      title: item.title,
+      question: item.question,
+      answer: item.answer,
+      category: deckNameById.get(item.deckId) ?? "General",
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+    }));
   },
 });
 
 export const getCategoriesByUser = query({
-  args: { userId: v.string() },
-  handler: async (ctx, args) => {
-    const { userId } = args;
-    const userDoc = await ctx.db
-      .query("flashcards")
-      .withIndex("by_user", (q) => q.eq("user", userId))
-      .first();
+  args: { userId: v.optional(v.string()) },
+  handler: async (ctx) => {
+    const user = await getCurrentUser(ctx);
+    if (!user) return [];
 
-    if (!userDoc) return [];
+    const decks = await ctx.db
+      .query("flashcardDecks")
+      .withIndex("by_user_ref", (q) => q.eq("userRef", user._id))
+      .collect();
 
-    return userDoc.categories;
+    return decks.map((d) => d.name);
   },
 });
 
 export const deleteFlashcard = mutation({
   args: {
-    userId: v.string(),
+    userId: v.optional(v.string()),
+    flashcardId: v.optional(v.id("flashcardItems")),
     title: v.string(),
     question: v.string(),
   },
-
   handler: async (ctx, args) => {
-    const { userId, title, question } = args;
+    const user = await requireUser(ctx);
 
-    // Step 1: Fetch user document
-    const userDoc = await ctx.db
-      .query("flashcards")
-      .withIndex("by_user", (q) => q.eq("user", userId))
-      .unique();
+    let target = args.flashcardId
+      ? await ctx.db.get(args.flashcardId)
+      : null;
 
-    if (!userDoc) {
-      return { status: "User not found erorr" };
+    if (target && target.userRef !== user._id) {
+      throw new Error("Unauthorized to delete this flashcard");
     }
-    console.log("userDoc", userDoc);
-    const flashcards = userDoc.flashcards ?? [];
 
-    // Step 2: Filter out the flashcard to delete
-    const updatedFlashcards = flashcards.filter(
-      (fc) => !(fc.title === title && fc.question === question),
-    );
+    if (!target) {
+      const items = await ctx.db
+        .query("flashcardItems")
+        .withIndex("by_user_ref", (q) => q.eq("userRef", user._id))
+        .collect();
+      target =
+        items.find(
+          (fc) => fc.title === args.title && fc.question === args.question,
+        ) ?? null;
+    }
 
-    if (flashcards.length === updatedFlashcards.length) {
+    if (!target) {
       return { status: "Flashcard not found. Nothing deleted." };
     }
 
-    // Step 3: Update categories if the deleted flashcard's category no longer exists
-    const deletedFlashcard = flashcards.find(
-      (fc) => fc.title === title && fc.question === question,
-    );
-    const categoryToRemove = deletedFlashcard?.category;
+    const deckId = target.deckId;
+    await ctx.db.delete(target._id);
 
-    const isCategoryStillUsed = updatedFlashcards.some(
-      (fc) => fc.category === categoryToRemove,
-    );
+    // Clean up empty deck automatically so categories never go stale
+    const remainingInDeck = await ctx.db
+      .query("flashcardItems")
+      .withIndex("by_deck_id", (q) => q.eq("deckId", deckId))
+      .first();
 
-    const updatedCategories = isCategoryStillUsed
-      ? userDoc.categories
-      : userDoc.categories?.filter((cat) => cat !== categoryToRemove);
-
-    // Step 4: Patch the user document
-    await ctx.db.patch(userDoc._id, {
-      flashcards: updatedFlashcards,
-      categories: updatedCategories,
-    });
+    if (!remainingInDeck) {
+      await ctx.db.delete(deckId);
+    }
 
     return { status: "Flashcard deleted successfully." };
   },
@@ -159,7 +154,8 @@ export const deleteFlashcard = mutation({
 
 export const editFlashcard = mutation({
   args: {
-    userId: v.string(),
+    userId: v.optional(v.string()),
+    flashcardId: v.optional(v.id("flashcardItems")),
     oldTitle: v.string(),
     oldQuestion: v.string(),
     newTitle: v.string(),
@@ -167,75 +163,75 @@ export const editFlashcard = mutation({
     newAnswer: v.string(),
     newCategory: v.string(),
   },
-
   handler: async (ctx, args) => {
-    const { userId, oldTitle, oldQuestion, newTitle, newQuestion, newAnswer, newCategory } = args;
+    const user = await requireUser(ctx);
 
-    // Step 1: Fetch user document
-    const userDoc = await ctx.db
-      .query("flashcards")
-      .withIndex("by_user", (q) => q.eq("user", userId))
-      .unique();
+    let target = args.flashcardId
+      ? await ctx.db.get(args.flashcardId)
+      : null;
 
-    if (!userDoc) {
-      return { status: "User not found error" };
+    if (target && target.userRef !== user._id) {
+      throw new Error("Unauthorized to edit this flashcard");
     }
 
-    const flashcards = userDoc.flashcards ?? [];
+    if (!target) {
+      const items = await ctx.db
+        .query("flashcardItems")
+        .withIndex("by_user_ref", (q) => q.eq("userRef", user._id))
+        .collect();
+      target =
+        items.find(
+          (fc) =>
+            fc.title === args.oldTitle && fc.question === args.oldQuestion,
+        ) ?? null;
+    }
 
-    // Step 2: Find and update the flashcard
-    const flashcardIndex = flashcards.findIndex(
-      (fc) => fc.title === oldTitle && fc.question === oldQuestion,
-    );
-
-    if (flashcardIndex === -1) {
+    if (!target) {
       return { status: "Flashcard not found. Nothing updated." };
     }
 
-    // Step 3: Check for duplicates with new title/question
-    const duplicate = flashcards.find(
-      (fc, index) =>
-        index !== flashcardIndex &&
-        fc.title === newTitle &&
-        fc.question === newQuestion &&
-        fc.category === newCategory,
+    const oldDeckId = target.deckId;
+    const newDeckId = await getOrCreateFlashcardDeck(
+      ctx,
+      user._id,
+      args.newCategory,
+    );
+
+    const siblingsInNewDeck = await ctx.db
+      .query("flashcardItems")
+      .withIndex("by_user_and_deck", (q) =>
+        q.eq("userRef", user._id).eq("deckId", newDeckId),
+      )
+      .collect();
+
+    const duplicate = siblingsInNewDeck.find(
+      (fc) =>
+        fc._id !== target!._id &&
+        fc.title === args.newTitle &&
+        fc.question === args.newQuestion,
     );
 
     if (duplicate) {
       return { status: "Duplicate flashcard exists. Not updated." };
     }
 
-    // Step 4: Update the flashcard
-    const updatedFlashcards = [...flashcards];
-    updatedFlashcards[flashcardIndex] = {
-      title: newTitle,
-      question: newQuestion,
-      answer: newAnswer,
-      category: newCategory,
-    };
-
-    // Step 5: Update categories if needed
-    const oldCategory = flashcards[flashcardIndex].category;
-    let updatedCategories = userDoc.categories ?? [];
-
-    // Remove old category if it's no longer used
-    const isOldCategoryStillUsed = updatedFlashcards.some(
-      (fc) => fc.category === oldCategory,
-    );
-    if (!isOldCategoryStillUsed) {
-      updatedCategories = updatedCategories.filter((cat) => cat !== oldCategory);
-    }
-
-    // Add new category if it doesn't exist
-    if (!updatedCategories.includes(newCategory)) {
-      updatedCategories = [...updatedCategories, newCategory];
-    }
-
-    // Step 6: Patch the user document
-    await ctx.db.patch(userDoc._id, {
-      flashcards: updatedFlashcards,
-      categories: updatedCategories,
+    await ctx.db.patch(target._id, {
+      deckId: newDeckId,
+      title: args.newTitle,
+      question: args.newQuestion,
+      answer: args.newAnswer,
+      updatedAt: Date.now(),
     });
+
+    if (oldDeckId !== newDeckId) {
+      const remainingInOldDeck = await ctx.db
+        .query("flashcardItems")
+        .withIndex("by_deck_id", (q) => q.eq("deckId", oldDeckId))
+        .first();
+      if (!remainingInOldDeck) {
+        await ctx.db.delete(oldDeckId);
+      }
+    }
 
     return { status: "Flashcard updated successfully." };
   },

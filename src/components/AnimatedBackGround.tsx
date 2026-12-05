@@ -23,7 +23,7 @@ const AnimatedBackground = () => {
     animate: {
       x: 0,
       opacity: 1,
-      transition: { duration: 0.8, ease: "easeInOut" },
+      transition: { duration: 0.8, ease: "easeInOut" as const },
     },
   };
 
@@ -35,7 +35,7 @@ const AnimatedBackground = () => {
       transition: {
         duration: 0.6,
         delay: 0.5,
-        type: "spring",
+        type: "spring" as const,
         stiffness: 150,
         damping: 15,
       },

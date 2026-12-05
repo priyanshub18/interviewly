@@ -77,6 +77,7 @@ const TestimonialSection = () => {
   ];
 
   useEffect(() => {
+    const node = sectionRef.current;
     const observer = new IntersectionObserver(
       ([entry]) => {
         setIsVisible(entry.isIntersecting);
@@ -84,13 +85,13 @@ const TestimonialSection = () => {
       { threshold: 0.1 },
     );
 
-    if (sectionRef.current) {
-      observer.observe(sectionRef.current);
+    if (node) {
+      observer.observe(node);
     }
 
     return () => {
-      if (sectionRef.current) {
-        observer.unobserve(sectionRef.current);
+      if (node) {
+        observer.unobserve(node);
       }
     };
   }, []);
@@ -111,7 +112,7 @@ const TestimonialSection = () => {
       initial={{ opacity: 0, y: 30 }}
       animate={isVisible ? { opacity: 1, y: 0 } : { opacity: 0, y: 30 }}
       transition={{ duration: 0.4, delay: index * 0.05 }}
-      whileHover={{ 
+      whileHover={{
         scale: 1.01,
         y: -4,
         transition: { duration: 0.2 }
@@ -145,18 +146,13 @@ const TestimonialSection = () => {
 
           {/* Quote */}
           <blockquote className="text-gray-300 mb-6 italic leading-relaxed group-hover:text-white transition-colors duration-300">
-            "{testimonial.quote}"
+            &quot;{testimonial.quote}&quot;
           </blockquote>
 
           {/* Profile */}
           <div className="flex items-center">
             <div className="relative">
               <div className="absolute inset-0 bg-gradient-to-r from-blue-500 to-blue-600 rounded-full blur-sm opacity-30 group-hover:opacity-60 transition-opacity duration-300"></div>
-              <img
-                src={testimonial.avatar}
-                alt={testimonial.name}
-                className="relative w-12 h-12 rounded-full border-2 border-white/20 object-cover group-hover:border-blue-500/50 transition-all duration-300"
-              />
             </div>
             <div className="ml-4">
               <h4 className="font-semibold text-white group-hover:bg-gradient-to-r group-hover:from-blue-400 group-hover:to-white group-hover:bg-clip-text group-hover:text-transparent transition-all duration-300">
@@ -262,7 +258,7 @@ const TestimonialSection = () => {
             transition={{ duration: 0.5, delay: 0.2 }}
             className="text-lg md:text-xl text-blue-200 max-w-3xl mx-auto leading-relaxed"
           >
-            Join thousands of developers who've transformed their interview
+            Join thousands of developers who&apos;ve transformed their interview
             performance and landed their dream roles with our AI-powered
             platform.
           </motion.p>
@@ -327,11 +323,10 @@ const TestimonialSection = () => {
                 <button
                   key={index}
                   onClick={() => setCurrentSlide(index)}
-                  className={`w-2 h-2 rounded-full transition-all duration-200 ${
-                    currentSlide === index
+                  className={`w-2 h-2 rounded-full transition-all duration-200 ${currentSlide === index
                       ? "bg-gradient-to-r from-blue-400 to-white w-8"
                       : "bg-white/20 hover:bg-white/40"
-                  }`}
+                    }`}
                   aria-label={`Go to testimonial ${index + 1}`}
                 />
               ))}

@@ -8,7 +8,6 @@ import {
   Section,
   Text,
   Button,
-  Img,
 } from "@react-email/components";
 
 interface InterviewEmailProps {

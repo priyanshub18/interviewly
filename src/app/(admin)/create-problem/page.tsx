@@ -144,7 +144,6 @@ export default function LeetCodeProblemFetcher() {
         { timeout: 60_000 },
       );
       const data = await res.data;
-      //console.log(data);
       setFetching(false);
       setProblem(data);
     } catch (e) {
@@ -317,7 +316,7 @@ export default function LeetCodeProblemFetcher() {
                           />
                         ) : (
                           <>
-                            {problemNumber}. {problem.title}
+                            {problem.number}. {problem.title}
                           </>
                         )}
                       </h2>
@@ -798,15 +797,20 @@ export default function LeetCodeProblemFetcher() {
                                   <div className="space-y-2">
                                     <textarea
                                       value={
-                                        problem.starterCode.find(
+                                        (
+                                          editableProblem.starterCode ||
+                                          problem.starterCode
+                                        ).find(
                                           (snippet) =>
                                             snippet.lang === selectedLanguage,
                                         )?.code ||
-                                        "No code snippet available for this language"
+                                        ""
                                       }
                                       onChange={(e) => {
                                         const updatedSnippets = [
-                                          ...(problem.starterCode || []),
+                                          ...(editableProblem.starterCode ||
+                                            problem.starterCode ||
+                                            []),
                                         ];
                                         const snippetIndex =
                                           updatedSnippets.findIndex(
@@ -818,11 +822,16 @@ export default function LeetCodeProblemFetcher() {
                                             ...updatedSnippets[snippetIndex],
                                             code: e.target.value,
                                           };
-                                          handleEditChange(
-                                            "codeSnippets",
-                                            updatedSnippets,
-                                          );
+                                        } else {
+                                          updatedSnippets.push({
+                                            lang: selectedLanguage,
+                                            code: e.target.value,
+                                          });
                                         }
+                                        handleEditChange(
+                                          "starterCode",
+                                          updatedSnippets,
+                                        );
                                       }}
                                       className="w-full h-64 p-4 font-mono text-sm dark:bg-gray-850 dark:bg-gray-900 border border-gray-300 dark:border-gray-600 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                                     ></textarea>
@@ -911,7 +920,7 @@ export default function LeetCodeProblemFetcher() {
               No Problem Loaded
             </h3>
             <p className="text-gray-600 dark:text-gray-400 mb-6">
-              Enter a problem number above and click "Fetch" to load a LeetCode
+              Enter a problem name above and click &quot;Fetch&quot; to load a LeetCode
               problem
             </p>
           </motion.div>

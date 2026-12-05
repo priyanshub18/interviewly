@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
-import { Doc, Id } from "../../../../convex/_generated/dataModel";
+import { Id } from "../../../../convex/_generated/dataModel";
+import type { FunctionReturnType } from "convex/server";
 import toast from "react-hot-toast";
 import LoaderUI from "@/components/LoaderUI";
 import { getCandidateInfo, groupInterviews } from "@/lib/utils";
@@ -33,7 +34,7 @@ import ActionCard from "@/components/ActionCard";
 import MeetingModal from "../../(root)/meeting/_components/MeetingModal";
 import { QUICK_ACTIONS } from "@/constants";
 import { useRouter } from "next/navigation";
-type Interview = Doc<"interviews">; 
+type Interview = FunctionReturnType<typeof api.interviews.getAllInterviews>[number];
 
 function customGroupInterviews(interviews: Interview[]) {
   if (!interviews) return {};

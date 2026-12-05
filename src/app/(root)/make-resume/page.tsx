@@ -62,7 +62,12 @@ const ResumeBuilder = () => {
   useEffect(() => {
     const savedResume = localStorage.getItem("resume");
     if (savedResume) {
-      setFormData(JSON.parse(savedResume));
+      try {
+        setFormData(JSON.parse(savedResume));
+      } catch (err) {
+        console.warn("Corrupted resume draft in localStorage, clearing.", err);
+        localStorage.removeItem("resume");
+      }
     }
   }, []);
   const tabs = [
@@ -398,11 +403,15 @@ ${proj.link ? `Link: ${proj.link}` : ""}
     return sections;
   };
 
-  const downloadPDF = () => {
+  const downloadPDF = async () => {
     const element = document.getElementById("resume-preview-content");
-    setShowPreviewModal(false);
+    if (!element) {
+      toast.error("Resume preview is not ready yet");
+      return;
+    }
 
-    html2canvas(element).then((canvas) => {
+    try {
+      const canvas = await html2canvas(element, { scale: 2, useCORS: true });
       const imgData = canvas.toDataURL("image/png");
       const pdf = new jsPDF("p", "mm", "a4");
       const pageWidth = pdf.internal.pageSize.getWidth();
@@ -411,7 +420,7 @@ ${proj.link ? `Link: ${proj.link}` : ""}
       const imgHeight = canvas.height;
       const ratio = Math.min(pageWidth / imgWidth, pageHeight / imgHeight);
       const imgX = (pageWidth - imgWidth * ratio) / 2;
-      const imgY = 30;
+      const imgY = 10;
 
       pdf.addImage(
         imgData,
@@ -421,9 +430,14 @@ ${proj.link ? `Link: ${proj.link}` : ""}
         imgWidth * ratio,
         imgHeight * ratio,
       );
-      pdf.save(`${formData.personal.name.replace(/\s+/g, "_")}_Resume.pdf`);
+      const fileBase = formData.personal.name.trim().replace(/\s+/g, "_") || "My";
+      pdf.save(`${fileBase}_Resume.pdf`);
+      setShowPreviewModal(false);
       toast.success("Resume Downloaded Successfully");
-    });
+    } catch (error) {
+      console.error("Failed to export PDF:", error);
+      toast.error("Failed to generate PDF");
+    }
   };
 
   const renderTabContent = () => {

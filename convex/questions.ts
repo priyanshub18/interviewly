@@ -1,5 +1,7 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { requireUser } from "./lib/db";
+import { questionDifficultyValidator } from "./lib/validators";
 
 export const createQuestion = mutation({
   args: {
@@ -7,11 +9,7 @@ export const createQuestion = mutation({
     number: v.number(),
     title: v.string(),
     description: v.string(),
-    difficulty: v.union(
-      v.literal("Easy"),
-      v.literal("Medium"),
-      v.literal("Hard"),
-    ),
+    difficulty: questionDifficultyValidator,
     examples: v.array(
       v.object({
         input: v.string(),
@@ -28,53 +26,49 @@ export const createQuestion = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    try {
-      const identity = await ctx.auth.getUserIdentity();
-      if (!identity) throw new Error("Unauthorized");
-      const alreadyExists = await ctx.db
-        .query("questions")
-        .withIndex("by_qid", (q) => q.eq("q_id", args.q_id))
-        .first();
-      if (alreadyExists) throw new Error("Question already exists");
+    const user = await requireUser(ctx);
 
-      return await ctx.db.insert("questions", {
-        ...args,
-      });
-    } catch (error) {
-      //console.log(error);
-      throw error;
-    }
+    const alreadyExists = await ctx.db
+      .query("questions")
+      .withIndex("by_qid", (q) => q.eq("q_id", args.q_id))
+      .first();
+
+    if (alreadyExists) throw new Error("Question already exists");
+
+    return await ctx.db.insert("questions", {
+      ...args,
+      createdByRef: user._id,
+      createdAt: Date.now(),
+    });
   },
 });
+
 export const getQuestionsById = query({
   args: { ids: v.array(v.string()) },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return null;
-    //console.log("ids", args.ids);
-    let questions = [];
-    for (const id of args.ids) {
-      const question = await ctx.db
-        .query("questions")
-        .withIndex("by_qid", (q) => q.eq("q_id", id))
-        .first();
-      if (question) {
-        questions.push(question);
-      }
-    }
-    //console.log("questions", questions);
+    if (!identity) return [];
 
-    return questions;
+    if (!args.ids.length) return [];
+
+    const results = await Promise.all(
+      args.ids.map((id) =>
+        ctx.db
+          .query("questions")
+          .withIndex("by_qid", (q) => q.eq("q_id", id))
+          .first(),
+      ),
+    );
+
+    return results.filter((q): q is NonNullable<typeof q> => q !== null);
   },
 });
+
 export const getAllQuestions = query({
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
 
-    const questions = await ctx.db.query("questions").collect();
-
-    //console.log("from here", questions);
-    return questions;
+    return await ctx.db.query("questions").collect();
   },
 });

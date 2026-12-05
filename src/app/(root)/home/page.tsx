@@ -25,7 +25,8 @@ const Home = () => {
   const router = useRouter();
   const { isInterviewer, isCandidate, isLoading } = useUserRoles();
   const interviews = useQuery(api.interviews.getMyInterviews);
-  const users = useQuery(api.users.getUsers) || [];
+  const usersQuery = useQuery(api.users.getUsers);
+  const users = useMemo(() => usersQuery ?? [], [usersQuery]);
 
   const [showModal, setShowModal] = useState(false);
   const [modalType, setModalType] = useState<"start" | "join">();
@@ -230,32 +231,46 @@ const Home = () => {
             </motion.div>
 
             {isCandidate && (
-              <motion.div
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.98 }}
-              >
-                <Button
-                  variant="outline"
-                  className="border-blue-200 dark:border-blue-600 text-blue-700 dark:text-blue-300 gap-2"
-                  onClick={() => router.push("/make-resume")}
+              <>
+                <motion.div
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.98 }}
                 >
-                  Create Resume
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+                  <Button
+                    variant="outline"
+                    className="border-cyan-500/50 text-cyan-400 hover:bg-cyan-500/10 gap-2"
+                    onClick={() => router.push("/ai-interview")}
                   >
-                    <line x1="5" y1="12" x2="19" y2="12" />
-                    <polyline points="12 5 19 12 12 19" />
-                  </svg>
-                </Button>
-              </motion.div>
+                    AI Voice Interview
+                  </Button>
+                </motion.div>
+                <motion.div
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.98 }}
+                >
+                  <Button
+                    variant="outline"
+                    className="border-blue-200 dark:border-blue-600 text-blue-700 dark:text-blue-300 gap-2"
+                    onClick={() => router.push("/make-resume")}
+                  >
+                    Create Resume
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <line x1="5" y1="12" x2="19" y2="12" />
+                      <polyline points="12 5 19 12 12 19" />
+                    </svg>
+                  </Button>
+                </motion.div>
+              </>
             )}
 
             {!isCandidate && (

@@ -15,12 +15,15 @@ function MeetingPage() {
   const { id } = useParams();
   const { isLoaded } = useUser();
   const { call, isCallLoading } = useGetCallById(id);
-  const codeId = useQuery(api.interviews.getCodesIdByStreamCallId, {
-    streamCallId: id as string,
-  });
-  const questions = useQuery(api.questions.getQuestionsById, {
-    ids: codeId,
-  });
+  const streamCallId = Array.isArray(id) ? id[0] : (id as string);
+  const codeId = useQuery(
+    api.interviews.getCodesIdByStreamCallId,
+    streamCallId ? { streamCallId } : "skip",
+  );
+  const questions = useQuery(
+    api.questions.getQuestionsById,
+    codeId ? { ids: codeId } : "skip",
+  );
   useEffect(() => {
     //console.log(codeId);
     //console.log("questions", questions);

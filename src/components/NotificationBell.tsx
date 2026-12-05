@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useConvexAuth, useQuery, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,12 +32,16 @@ import { CustomBell } from "@/components/icons/CustomBell";
 export default function NotificationBell() {
   const [isOpen, setIsOpen] = useState(false);
   const { theme } = useTheme();
+  const { isAuthenticated } = useConvexAuth();
 
-  const unreadCountQuery = useQuery(api.activities.getUnreadActivitiesCount, {});
-  const recentActivitiesQuery = useQuery(api.activities.getUserActivities, {
-    limit: 5,
-    offset: 0,
-  });
+  const unreadCountQuery = useQuery(
+    api.activities.getUnreadActivitiesCount,
+    isAuthenticated ? {} : "skip",
+  );
+  const recentActivitiesQuery = useQuery(
+    api.activities.getUserActivities,
+    isAuthenticated ? { limit: 5, offset: 0 } : "skip",
+  );
   const markAsRead = useMutation(api.activities.markActivityAsRead);
   const markAllAsRead = useMutation(api.activities.markAllActivitiesAsRead);
 

@@ -1,14 +1,25 @@
-import { sendScheduledEmail } from "@/lib/SendVerificationMail";
 import { NextResponse } from "next/server";
+import { sendScheduledEmail } from "@/lib/SendVerificationMail";
+import { sendScheduledEmailInputSchema } from "@/lib/ai/schemas";
+import {
+  handleRouteError,
+  parseJsonBody,
+  requireAuthenticatedUser,
+} from "@/lib/api/helpers";
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
-    const { name, title, email, date, time, type } = body;
+    const authResult = await requireAuthenticatedUser({
+      route: "send-email",
+      maxRequests: 20,
+      windowMs: 60_000,
+    });
+    if ("errorResponse" in authResult) return authResult.errorResponse;
 
-    if (!name || !title || !email || !date || !time || !type) {
-      throw new Error("Missing required fields");
-    }
+    const bodyResult = await parseJsonBody(req, sendScheduledEmailInputSchema);
+    if ("errorResponse" in bodyResult) return bodyResult.errorResponse;
+
+    const { name, title, email, date, time, type } = bodyResult.data;
 
     const emailResponse = await sendScheduledEmail(
       name,
@@ -20,21 +31,17 @@ export async function POST(req: Request) {
     );
 
     if (!emailResponse.success) {
-      throw new Error("Failed to send verification email");
+      return NextResponse.json(
+        { success: false, message: emailResponse.message },
+        { status: 502 },
+      );
     }
 
     return NextResponse.json({
       success: true,
-      message: "Verification email sent successfully",
+      message: "Interview confirmation email sent successfully",
     });
-  } catch (error: any) {
-    console.error("Error in /api/send-email:", error.message);
-    return NextResponse.json(
-      {
-        success: false,
-        message: error.message || "Internal Server Error",
-      },
-      { status: 500 },
-    );
+  } catch (error) {
+    return handleRouteError(error, "api/send-email");
   }
 }

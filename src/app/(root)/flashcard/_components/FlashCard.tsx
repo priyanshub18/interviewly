@@ -926,7 +926,7 @@ function Flashcard({ card, index, theme2, onDelete, onEdit }) {
                 </h3>
                 
                 <p className="text-gray-600 dark:text-gray-400 mb-6">
-                  Are you sure you want to delete "<span className="font-medium text-gray-900 dark:text-white">{card.title}</span>"? This action cannot be undone.
+                  Are you sure you want to delete &quot;<span className="font-medium text-gray-900 dark:text-white">{card.title}</span>&quot;? This action cannot be undone.
                 </p>
 
                 {/* Action buttons */}

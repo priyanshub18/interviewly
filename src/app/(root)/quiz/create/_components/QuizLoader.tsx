@@ -55,7 +55,7 @@ export default function QuizLoader() {
       clearInterval(progressInterval);
       clearInterval(textInterval);
     };
-  }, []);
+  }, [setTheme]);
 
   const toggleTheme = () => {
     const newTheme = theme === "light" ? "dark" : "light";

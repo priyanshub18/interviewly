@@ -8,13 +8,16 @@ export const streamTokenProvider = async () => {
 
   if (!user) throw new Error("User not authenticated");
 
-  const streamClient = new StreamClient(
-    process.env.NEXT_PUBLIC_STREAM_API_KEY!,
-    process.env.STREAM_SECRET_KEY!,
-  );
+  const apiKey = process.env.NEXT_PUBLIC_STREAM_API_KEY;
+  const apiSecret =
+    process.env.STREAM_SECRET_KEY || process.env.STREAM_API_SECRET;
 
-  const token = streamClient.generateUserToken({ user_id: user.id });
+  if (!apiKey || !apiSecret) {
+    throw new Error(
+      "Stream Video is not configured. Set NEXT_PUBLIC_STREAM_API_KEY and STREAM_SECRET_KEY.",
+    );
+  }
 
-  return token;
+  const streamClient = new StreamClient(apiKey, apiSecret);
+  return streamClient.generateUserToken({ user_id: user.id });
 };
- 

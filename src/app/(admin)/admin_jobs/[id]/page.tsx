@@ -44,9 +44,10 @@ export default function JobDetailPage() {
   const job = useQuery(api.jobs.getJobById, { jobId: jobId as any });
   const { isInterviewer } = useUserRoles();
 
-  const jobApplications = useQuery(api.jobs.getJobApplications, {
-    jobId: jobId as any,
-  });
+  const jobApplications = useQuery(
+    api.jobs.getJobApplications,
+    isInterviewer ? { jobId: jobId as any } : "skip",
+  );
   const applyForJob = useMutation(api.jobs.applyForJob);
 
   useEffect(() => {
@@ -59,7 +60,6 @@ export default function JobDetailPage() {
   // theme2 configuration
 
   const currenttheme2 = theme === "dark" ? theme2.dark : theme2.light;
-  console.log(isInterviewer);
   const formatDate = (timestamp: number) => {
     return new Date(timestamp).toLocaleDateString();
   };

@@ -17,12 +17,14 @@ export default function FlashcardManagement() {
   const [showNewCardModal, setShowNewCardModal] = useState(false);
   const [showNewCategoryModal, setShowNewCategoryModal] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const userCategories = useQuery(api.flashcards.getCategoriesByUser, {
-    userId: user?.id,
-  });
-  const userFlashcards = useQuery(api.flashcards.getFlashcardsByUser, {
-    userId: user?.id,
-  });
+  const userCategories = useQuery(
+    api.flashcards.getCategoriesByUser,
+    user?.id ? { userId: user.id } : "skip",
+  );
+  const userFlashcards = useQuery(
+    api.flashcards.getFlashcardsByUser,
+    user?.id ? { userId: user.id } : "skip",
+  );
   const [newCard, setNewCard] = useState({
     title: "",
     category: "",
@@ -60,19 +62,18 @@ export default function FlashcardManagement() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          title: selectedAIOption,
+          title: newCard.title,
           description: newCard.question,
           category: newCard.category,
           typetoAnswer: selectedAIOption,
         }),
       });
       const data = await response.json();
-      console.log("data", data);
-      setNewCard((prev) => ({ ...prev, answer: data.answer }));
-      if (data.error) {
-        toast.error(data.error);
+      if (!response.ok || data.error) {
+        toast.error(data.error || "Failed to generate AI Answer");
         return;
       }
+      setNewCard((prev) => ({ ...prev, answer: data.answer || "" }));
       toast.success("AI Answer Generated Successfully");
     } catch (error) {
       toast.error("Failed to generate AI Answer");
@@ -89,26 +90,18 @@ export default function FlashcardManagement() {
     "Core Subjects",
   ]);
   useEffect(() => {
-    if (
-      !Array.isArray(userCategories) ||
-      userCategories.length === 0 ||
-      !Array.isArray(userFlashcards) ||
-      userFlashcards.length === 0
-    ) {
-      return;
+    if (Array.isArray(userCategories) && userCategories.length > 0) {
+      setCategories(["All", ...userCategories]);
     }
 
-    console.log("userCategories", userCategories);
-    console.log("userFlashcards", userFlashcards);
-
-    setCategories(["All", ...userCategories]);
-
-    setFlashcards(
-      userFlashcards.map((f, idx) => ({
-        ...f,
-        id: idx + 1, // Ensure unique ID for each flashcard
-      })),
-    );
+    if (Array.isArray(userFlashcards)) {
+      setFlashcards(
+        userFlashcards.map((f, idx) => ({
+          ...f,
+          id: idx + 1,
+        })),
+      );
+    }
   }, [userCategories, userFlashcards]);
 
   const [flashcards, setFlashcards] = useState([]);

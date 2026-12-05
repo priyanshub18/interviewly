@@ -1,6 +1,48 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, type QueryCtx } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
 import { getTargetForType } from "./activities";
+import {
+  getCurrentUser,
+  getOrCreateCompany,
+  requireInterviewer,
+  requireUser,
+} from "./lib/db";
+import {
+  applicationStatusValidator,
+  experienceLevelValidator,
+  jobStatusValidator,
+  jobTypeValidator,
+} from "./lib/validators";
+
+async function hydrateJob(ctx: QueryCtx, job: Doc<"jobs">) {
+  const [company, poster] = await Promise.all([
+    job.companyId ? ctx.db.get(job.companyId) : null,
+    job.postedByRef ? ctx.db.get(job.postedByRef) : null,
+  ]);
+
+  return {
+    ...job,
+    company: company?.name ?? "Unknown Company",
+    postedBy: poster?.clerkId ?? "",
+  };
+}
+
+async function hydrateApplication(
+  ctx: QueryCtx,
+  app: Doc<"jobApplications">,
+) {
+  const [applicant, reviewer] = await Promise.all([
+    app.applicantRef ? ctx.db.get(app.applicantRef) : null,
+    app.reviewedByRef ? ctx.db.get(app.reviewedByRef) : null,
+  ]);
+
+  return {
+    ...app,
+    applicantId: applicant?.clerkId ?? "",
+    reviewedBy: reviewer?.clerkId,
+  };
+}
 
 // Create a new job (Admin/Interviewer only)
 export const createJob = mutation({
@@ -8,43 +50,32 @@ export const createJob = mutation({
     title: v.string(),
     company: v.string(),
     location: v.string(),
-    type: v.union(
-      v.literal("Full-time"),
-      v.literal("Part-time"),
-      v.literal("Contract"),
-      v.literal("Internship"),
-      v.literal("Remote")
-    ),
+    type: jobTypeValidator,
     description: v.string(),
     requirements: v.array(v.string()),
     responsibilities: v.array(v.string()),
     salary: v.optional(v.string()),
-    experienceLevel: v.union(
-      v.literal("Entry"),
-      v.literal("Mid"),
-      v.literal("Senior"),
-      v.literal("Lead"),
-      v.literal("Executive")
-    ),
+    experienceLevel: experienceLevelValidator,
     skills: v.array(v.string()),
     deadline: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("User is not authenticated");
-
-    const user = await ctx.db
-      .query("users")
-      .withIndex("by_clerk_id", (q) => q.eq("clerkId", identity.subject))
-      .first();
-
-    if (!user || (user.role !== "interviewer" && user.role !== "candidate")) {
-      throw new Error("Only interviewers can create jobs");
-    }
+    const user = await requireInterviewer(ctx);
+    const companyId = await getOrCreateCompany(ctx, args.company);
 
     return await ctx.db.insert("jobs", {
-      ...args,
-      postedBy: identity.subject,
+      companyId,
+      postedByRef: user._id,
+      title: args.title,
+      location: args.location,
+      type: args.type,
+      description: args.description,
+      requirements: args.requirements,
+      responsibilities: args.responsibilities,
+      salary: args.salary,
+      experienceLevel: args.experienceLevel,
+      skills: args.skills,
+      deadline: args.deadline,
       status: "Active",
       postedAt: Date.now(),
       applicationsCount: 0,
@@ -52,49 +83,54 @@ export const createJob = mutation({
   },
 });
 
-// Get all active jobs (for candidates to browse)
+// Get all active jobs (for candidates to browse) using compound indexes
 export const getAllActiveJobs = query({
   args: {
     limit: v.optional(v.number()),
     offset: v.optional(v.number()),
-    type: v.optional(v.union(
-      v.literal("Full-time"),
-      v.literal("Part-time"),
-      v.literal("Contract"),
-      v.literal("Internship"),
-      v.literal("Remote")
-    )),
-    experienceLevel: v.optional(v.union(
-      v.literal("Entry"),
-      v.literal("Mid"),
-      v.literal("Senior"),
-      v.literal("Lead"),
-      v.literal("Executive")
-    )),
+    type: v.optional(jobTypeValidator),
+    experienceLevel: v.optional(experienceLevelValidator),
   },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("User is not authenticated");
+    if (!identity) return { jobs: [], total: 0, hasMore: false };
 
-    let query = ctx.db
-      .query("jobs")
-      .withIndex("by_status", (q) => q.eq("status", "Active"))
-      .order("desc");
+    let jobs: Doc<"jobs">[];
 
     if (args.type) {
-      query = query.filter((q) => q.eq(q.field("type"), args.type));
+      jobs = await ctx.db
+        .query("jobs")
+        .withIndex("by_status_and_type", (q) =>
+          q.eq("status", "Active").eq("type", args.type!),
+        )
+        .order("desc")
+        .collect();
+      if (args.experienceLevel) {
+        jobs = jobs.filter((j) => j.experienceLevel === args.experienceLevel);
+      }
+    } else if (args.experienceLevel) {
+      jobs = await ctx.db
+        .query("jobs")
+        .withIndex("by_status_and_level", (q) =>
+          q
+            .eq("status", "Active")
+            .eq("experienceLevel", args.experienceLevel!),
+        )
+        .order("desc")
+        .collect();
+    } else {
+      jobs = await ctx.db
+        .query("jobs")
+        .withIndex("by_status", (q) => q.eq("status", "Active"))
+        .order("desc")
+        .collect();
     }
 
-    if (args.experienceLevel) {
-      query = query.filter((q) => q.eq(q.field("experienceLevel"), args.experienceLevel));
-    }
-
-    const jobs = await query.collect();
-
-    // Apply pagination
     const offset = args.offset || 0;
     const limit = args.limit || 10;
-    const paginatedJobs = jobs.slice(offset, offset + limit);
+    const paginatedJobs = await Promise.all(
+      jobs.slice(offset, offset + limit).map((j) => hydrateJob(ctx, j)),
+    );
 
     return {
       jobs: paginatedJobs,
@@ -109,60 +145,56 @@ export const getJobById = query({
   args: { jobId: v.id("jobs") },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("User is not authenticated");
+    if (!identity) return null;
 
     const job = await ctx.db.get(args.jobId);
-    if (!job) throw new Error("Job not found");
-
-    return job;
+    return job ? await hydrateJob(ctx, job) : null;
   },
 });
 
-// Check if user has already applied for a specific job
+// Check if user has already applied for a specific job (O(1) compound index lookup)
 export const getUserApplicationForJob = query({
   args: { jobId: v.id("jobs") },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("User is not authenticated");
+    const user = await getCurrentUser(ctx);
+    if (!user) return null;
 
     const application = await ctx.db
       .query("jobApplications")
-      .withIndex("by_job_id", (q) => q.eq("jobId", args.jobId))
-      .filter((q) => q.eq(q.field("applicantId"), identity.subject))
+      .withIndex("by_job_and_applicant_ref", (q) =>
+        q.eq("jobId", args.jobId).eq("applicantRef", user._id),
+      )
       .first();
 
-    return application;
+    return application ? await hydrateApplication(ctx, application) : null;
   },
 });
 
-// Get jobs posted by a specific admin/interviewer
+// Get jobs posted by the current interviewer
 export const getJobsByPoster = query({
   args: {
     limit: v.optional(v.number()),
     offset: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("User is not authenticated");
+    const user = await getCurrentUser(ctx);
+    if (!user) return { jobs: [], total: 0, hasMore: false };
 
-    const user = await ctx.db
-      .query("users")
-      .withIndex("by_clerk_id", (q) => q.eq("clerkId", identity.subject))
-      .first();
-
-    if (!user || (user.role !== "interviewer" && user.role !== "candidate")) {
+    if (user.role !== "interviewer") {
       throw new Error("Only interviewers can view their posted jobs");
     }
 
     const jobs = await ctx.db
       .query("jobs")
-      .withIndex("by_posted_by", (q) => q.eq("postedBy", identity.subject))
+      .withIndex("by_posted_by_ref", (q) => q.eq("postedByRef", user._id))
       .order("desc")
       .collect();
 
     const offset = args.offset || 0;
     const limit = args.limit || 10;
-    const paginatedJobs = jobs.slice(offset, offset + limit);
+    const paginatedJobs = await Promise.all(
+      jobs.slice(offset, offset + limit).map((j) => hydrateJob(ctx, j)),
+    );
 
     return {
       jobs: paginatedJobs,
@@ -180,81 +212,83 @@ export const applyForJob = mutation({
     resume: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("User is not authenticated");
+    const applicant = await requireUser(ctx);
 
-    // Check if user has already applied for this job
+    // O(1) duplicate application check using compound index
     const existingApplication = await ctx.db
       .query("jobApplications")
-      .withIndex("by_job_id", (q) => q.eq("jobId", args.jobId))
-      .filter((q) => q.eq(q.field("applicantId"), identity.subject))
+      .withIndex("by_job_and_applicant_ref", (q) =>
+        q.eq("jobId", args.jobId).eq("applicantRef", applicant._id),
+      )
       .first();
 
     if (existingApplication) {
       throw new Error("You have already applied for this job");
     }
 
-    // Create the application
-    const application = await ctx.db.insert("jobApplications", {
+    const job = await ctx.db.get(args.jobId);
+    if (!job) {
+      throw new Error("Job not found");
+    }
+    if (job.status !== "Active") {
+      throw new Error("This job is no longer accepting applications");
+    }
+
+    const now = Date.now();
+    const applicationId = await ctx.db.insert("jobApplications", {
       jobId: args.jobId,
-      applicantId: identity.subject,
+      applicantRef: applicant._id,
       coverLetter: args.coverLetter,
       resume: args.resume,
       status: "Pending",
-      appliedAt: Date.now(),
+      appliedAt: now,
     });
 
-    // Increment applications count for the job
-    const job = await ctx.db.get(args.jobId);
-    if (job) {
-      await ctx.db.patch(args.jobId, {
-        applicationsCount: job.applicationsCount + 1,
-      });
+    await ctx.db.patch(args.jobId, {
+      applicationsCount: job.applicationsCount + 1,
+    });
 
-      // Get applicant details for notification
-      const applicant = await ctx.db
-        .query("users")
-        .withIndex("by_clerk_id", (q) => q.eq("clerkId", identity.subject))
-        .first();
+    const [company, jobPoster] = await Promise.all([
+      job.companyId ? ctx.db.get(job.companyId) : null,
+      job.postedByRef ? ctx.db.get(job.postedByRef) : null,
+    ]);
+    const companyName = company?.name ?? "Unknown Company";
 
-      // Create activity notification for job poster
-      const activityResult = await ctx.db.insert("activities", {
+    if (jobPoster) {
+      await ctx.db.insert("activities", {
         type: "application_submitted",
         target: getTargetForType("application_submitted"),
         title: "New Application Received",
-        description: `A new application has been submitted for the ${job.title} position at ${job.company}`,
-        userId: job.postedBy,
-        relatedUserId: identity.subject,
+        description: `A new application has been submitted for the ${job.title} position at ${companyName}`,
+        userRef: jobPoster._id,
+        relatedUserRef: applicant._id,
         jobId: args.jobId,
-        applicationId: application,
+        applicationId,
         metadata: {
           jobTitle: job.title,
-          companyName: job.company,
-          applicantName: applicant?.name || "Unknown Applicant",
+          companyName,
+          applicantName: applicant.name,
           notes: "",
         },
         isRead: false,
-        createdAt: Date.now(),
+        createdAt: now,
         emailSent: false,
       });
-
-      // Return activity data for email sending
-      return {
-        application,
-        activityData: {
-          user: applicant ? { name: applicant.name, email: applicant.email } : null,
-          metadata: {
-            jobTitle: job.title,
-            companyName: job.company,
-            applicantName: applicant?.name || "Unknown Applicant",
-            notes: "",
-          },
-          type: "application_submitted",
-        },
-      };
     }
 
-    return { application };
+    return {
+      application: applicationId,
+      activityData: {
+        user: jobPoster ? { name: jobPoster.name, email: jobPoster.email } : null,
+        metadata: {
+          jobTitle: job.title,
+          companyName,
+          applicantName: applicant.name,
+          notes: "",
+        },
+        type: "application_submitted",
+      },
+    };
   },
 });
 
@@ -262,14 +296,13 @@ export const applyForJob = mutation({
 export const getJobApplications = query({
   args: { jobId: v.id("jobs") },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("User is not authenticated");
+    const user = await getCurrentUser(ctx);
+    if (!user) return [];
 
     const job = await ctx.db.get(args.jobId);
     if (!job) throw new Error("Job not found");
 
-    // Check if the user is the one who posted the job
-    if (job.postedBy !== identity.subject) {
+    if (job.postedByRef !== user._id) {
       throw new Error("You can only view applications for jobs you posted");
     }
 
@@ -279,22 +312,18 @@ export const getJobApplications = query({
       .order("desc")
       .collect();
 
-    // Get applicant details for each application
-    const applicationsWithApplicants = await Promise.all(
+    return await Promise.all(
       applications.map(async (application) => {
-        const applicant = await ctx.db
-          .query("users")
-          .withIndex("by_clerk_id", (q) => q.eq("clerkId", application.applicantId))
-          .first();
-
+        const [hydrated, applicant] = await Promise.all([
+          hydrateApplication(ctx, application),
+          application.applicantRef ? ctx.db.get(application.applicantRef) : null,
+        ]);
         return {
-          ...application,
+          ...hydrated,
           applicant,
         };
-      })
+      }),
     );
-
-    return applicationsWithApplicants;
   },
 });
 
@@ -305,12 +334,12 @@ export const getMyApplications = query({
     offset: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("User is not authenticated");
+    const user = await getCurrentUser(ctx);
+    if (!user) return { applications: [], total: 0, hasMore: false };
 
     const applications = await ctx.db
       .query("jobApplications")
-      .withIndex("by_applicant_id", (q) => q.eq("applicantId", identity.subject))
+      .withIndex("by_applicant_ref", (q) => q.eq("applicantRef", user._id))
       .order("desc")
       .collect();
 
@@ -318,15 +347,18 @@ export const getMyApplications = query({
     const limit = args.limit || 10;
     const paginatedApplications = applications.slice(offset, offset + limit);
 
-    // Get job details for each application
     const applicationsWithJobs = await Promise.all(
       paginatedApplications.map(async (application) => {
-        const job = await ctx.db.get(application.jobId);
+        const [hydratedApp, rawJob] = await Promise.all([
+          hydrateApplication(ctx, application),
+          ctx.db.get(application.jobId),
+        ]);
+        const job = rawJob ? await hydrateJob(ctx, rawJob) : null;
         return {
-          ...application,
+          ...hydratedApp,
           job,
         };
-      })
+      }),
     );
 
     return {
@@ -341,47 +373,43 @@ export const getMyApplications = query({
 export const updateApplicationStatus = mutation({
   args: {
     applicationId: v.id("jobApplications"),
-    status: v.union(
-      v.literal("Pending"),
-      v.literal("Under Review"),
-      v.literal("Shortlisted"),
-      v.literal("Rejected"),
-      v.literal("Hired")
-    ),
+    status: applicationStatusValidator,
     notes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("User is not authenticated");
+    const reviewer = await requireUser(ctx);
 
     const application = await ctx.db.get(args.applicationId);
     if (!application) throw new Error("Application not found");
 
     const job = await ctx.db.get(application.jobId);
-    if (!job || job.postedBy !== identity.subject) {
+    if (!job || job.postedByRef !== reviewer._id) {
       throw new Error("You can only update applications for jobs you posted");
     }
 
     const oldStatus = application.status;
     const newStatus = args.status;
+    const now = Date.now();
 
-    // Update the application
     await ctx.db.patch(args.applicationId, {
-      status: args.status,
+      status: newStatus,
       notes: args.notes,
-      reviewedAt: Date.now(),
-      reviewedBy: identity.subject,
+      reviewedAt: now,
+      reviewedByRef: reviewer._id,
     });
 
-    // Get applicant details for notification
-    const applicant = await ctx.db
-      .query("users")
-      .withIndex("by_clerk_id", (q) => q.eq("clerkId", application.applicantId))
-      .first();
+    const [applicant, company] = await Promise.all([
+      application.applicantRef ? ctx.db.get(application.applicantRef) : null,
+      job.companyId ? ctx.db.get(job.companyId) : null,
+    ]);
+    const companyName = company?.name ?? "Unknown Company";
 
-    // Determine activity type based on status change
-    let activityType: "application_reviewed" | "application_shortlisted" | "application_rejected" | "application_hired" = "application_reviewed";
-    
+    let activityType:
+      | "application_reviewed"
+      | "application_shortlisted"
+      | "application_rejected"
+      | "application_hired" = "application_reviewed";
+
     if (newStatus === "Shortlisted") {
       activityType = "application_shortlisted";
     } else if (newStatus === "Rejected") {
@@ -390,39 +418,40 @@ export const updateApplicationStatus = mutation({
       activityType = "application_hired";
     }
 
-    // Create activity notification for applicant
-    const activityResult = await ctx.db.insert("activities", {
-      type: activityType,
-      target: getTargetForType(activityType),
-      title: `Application ${newStatus}`,
-      description: `Your application for ${job.title} at ${job.company} has been ${newStatus.toLowerCase()}`,
-      userId: application.applicantId,
-      relatedUserId: identity.subject,
-      jobId: application.jobId,
-      applicationId: args.applicationId,
-      metadata: {
-        jobTitle: job.title,
-        companyName: job.company,
-        applicantName: applicant?.name || "Unknown Applicant",
-        oldStatus: oldStatus,
-        newStatus: newStatus,
-        notes: args.notes || "",
-      },
-      isRead: false,
-      createdAt: Date.now(),
-      emailSent: false,
-    });
+    if (applicant) {
+      await ctx.db.insert("activities", {
+        type: activityType,
+        target: getTargetForType(activityType),
+        title: `Application ${newStatus}`,
+        description: `Your application for ${job.title} at ${companyName} has been ${newStatus.toLowerCase()}`,
+        userRef: applicant._id,
+        relatedUserRef: reviewer._id,
+        jobId: application.jobId,
+        applicationId: args.applicationId,
+        metadata: {
+          jobTitle: job.title,
+          companyName,
+          applicantName: applicant.name,
+          oldStatus,
+          newStatus,
+          notes: args.notes || "",
+        },
+        isRead: false,
+        createdAt: now,
+        emailSent: false,
+      });
+    }
 
-    return { 
+    return {
       success: true,
       activityData: {
         user: applicant ? { name: applicant.name, email: applicant.email } : null,
         metadata: {
           jobTitle: job.title,
-          companyName: job.company,
+          companyName,
           applicantName: applicant?.name || "Unknown Applicant",
-          oldStatus: oldStatus,
-          newStatus: newStatus,
+          oldStatus,
+          newStatus,
           notes: args.notes || "",
         },
         type: activityType,
@@ -435,18 +464,13 @@ export const updateApplicationStatus = mutation({
 export const updateJobStatus = mutation({
   args: {
     jobId: v.id("jobs"),
-    status: v.union(
-      v.literal("Active"),
-      v.literal("Closed"),
-      v.literal("Draft")
-    ),
+    status: jobStatusValidator,
   },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("User is not authenticated");
+    const user = await requireUser(ctx);
 
     const job = await ctx.db.get(args.jobId);
-    if (!job || job.postedBy !== identity.subject) {
+    if (!job || job.postedByRef !== user._id) {
       throw new Error("You can only update jobs you posted");
     }
 
@@ -456,35 +480,44 @@ export const updateJobStatus = mutation({
   },
 });
 
-// Delete a job (Admin/Interviewer only)
+// Delete a job (Admin/Interviewer only) with clean cascade
 export const deleteJob = mutation({
   args: { jobId: v.id("jobs") },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("User is not authenticated");
+    const user = await requireUser(ctx);
 
     const job = await ctx.db.get(args.jobId);
-    if (!job || job.postedBy !== identity.subject) {
+    if (!job || job.postedByRef !== user._id) {
       throw new Error("You can only delete jobs you posted");
     }
 
-    // Delete all applications for this job first
     const applications = await ctx.db
       .query("jobApplications")
       .withIndex("by_job_id", (q) => q.eq("jobId", args.jobId))
       .collect();
 
-    for (const application of applications) {
-      await ctx.db.delete(application._id);
-    }
+    await Promise.all(applications.map((app) => ctx.db.delete(app._id)));
 
-    // Delete the job
+    // Clear dangling FKs on activity records pointing to this deleted job/applications
+    const relatedActivities = await ctx.db
+      .query("activities")
+      .withIndex("by_job_id", (q) => q.eq("jobId", args.jobId))
+      .collect();
+    await Promise.all(
+      relatedActivities.map((act) =>
+        ctx.db.patch(act._id, {
+          jobId: undefined,
+          applicationId: undefined,
+        }),
+      ),
+    );
+
     await ctx.db.delete(args.jobId);
     return { success: true };
   },
 });
 
-// Search jobs by keyword
+// Search active jobs by keyword
 export const searchJobs = query({
   args: {
     query: v.string(),
@@ -493,22 +526,25 @@ export const searchJobs = query({
   },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("User is not authenticated");
+    if (!identity) return { jobs: [], total: 0, hasMore: false };
 
     const allJobs = await ctx.db
       .query("jobs")
       .withIndex("by_status", (q) => q.eq("status", "Active"))
       .collect();
 
-    // Simple search implementation - can be enhanced with better search logic
+    const hydratedJobs = await Promise.all(
+      allJobs.map((j) => hydrateJob(ctx, j)),
+    );
+
     const searchTerm = args.query.toLowerCase();
-    const filteredJobs = allJobs.filter(
+    const filteredJobs = hydratedJobs.filter(
       (job) =>
         job.title.toLowerCase().includes(searchTerm) ||
         job.company.toLowerCase().includes(searchTerm) ||
         job.description.toLowerCase().includes(searchTerm) ||
         job.location.toLowerCase().includes(searchTerm) ||
-        job.skills.some((skill) => skill.toLowerCase().includes(searchTerm))
+        job.skills.some((skill) => skill.toLowerCase().includes(searchTerm)),
     );
 
     const offset = args.offset || 0;
@@ -526,84 +562,102 @@ export const searchJobs = query({
 // Get job statistics for admin dashboard
 export const getJobStats = query({
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("User is not authenticated");
+    const user = await getCurrentUser(ctx);
+    if (!user) {
+      return {
+        totalJobsPosted: 0,
+        activeJobs: 0,
+        totalApplications: 0,
+        pendingApplications: 0,
+        shortlistedApplications: 0,
+        hiredApplications: 0,
+      };
+    }
 
-    const user = await ctx.db
-      .query("users")
-      .withIndex("by_clerk_id", (q) => q.eq("clerkId", identity.subject))
-      .first();
-
-    if (!user || (user.role !== "interviewer" && user.role !== "candidate")) {
+    if (user.role !== "interviewer") {
       throw new Error("Only interviewers can view job statistics");
     }
 
     const allJobs = await ctx.db
       .query("jobs")
-      .withIndex("by_posted_by", (q) => q.eq("postedBy", identity.subject))
+      .withIndex("by_posted_by_ref", (q) => q.eq("postedByRef", user._id))
       .collect();
 
-    const allApplications = await ctx.db
-      .query("jobApplications")
-      .withIndex("by_applicant_id", (q) => q.eq("applicantId", identity.subject))
-      .collect();
+    const applicationsPerJob = await Promise.all(
+      allJobs.map((job) =>
+        ctx.db
+          .query("jobApplications")
+          .withIndex("by_job_id", (q) => q.eq("jobId", job._id))
+          .collect(),
+      ),
+    );
+    const allApplications = applicationsPerJob.flat();
 
-    const stats = {
+    return {
       totalJobsPosted: allJobs.length,
       activeJobs: allJobs.filter((job) => job.status === "Active").length,
       totalApplications: allApplications.length,
-      pendingApplications: allApplications.filter((app) => app.status === "Pending").length,
-      shortlistedApplications: allApplications.filter((app) => app.status === "Shortlisted").length,
-      hiredApplications: allApplications.filter((app) => app.status === "Hired").length,
+      pendingApplications: allApplications.filter(
+        (app) => app.status === "Pending",
+      ).length,
+      shortlistedApplications: allApplications.filter(
+        (app) => app.status === "Shortlisted",
+      ).length,
+      hiredApplications: allApplications.filter((app) => app.status === "Hired")
+        .length,
     };
-
-    return stats;
   },
 });
 
-// Withdraw (delete) an application by the applicant
+// Withdraw (delete) an application by the applicant (no dangling applicationId FK!)
 export const withdrawApplication = mutation({
   args: { applicationId: v.id("jobApplications") },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("User is not authenticated");
+    const applicant = await requireUser(ctx);
 
     const application = await ctx.db.get(args.applicationId);
     if (!application) throw new Error("Application not found");
-    if (application.applicantId !== identity.subject) {
+    if (application.applicantRef !== applicant._id) {
       throw new Error("You can only withdraw your own application");
     }
 
-    // Get job details before deleting application
     const job = await ctx.db.get(application.jobId);
-    
-    // Decrement applicationsCount on the job
+
     if (job && job.applicationsCount > 0) {
       await ctx.db.patch(application.jobId, {
         applicationsCount: job.applicationsCount - 1,
       });
     }
 
-    // Create activity notification for job poster
-    if (job) {
-      const applicant = await ctx.db
-        .query("users")
-        .withIndex("by_clerk_id", (q) => q.eq("clerkId", identity.subject))
-        .first();
+    // Clear references to this soon-to-be-deleted application on older activities
+    const existingActivities = await ctx.db
+      .query("activities")
+      .withIndex("by_application_id", (q) =>
+        q.eq("applicationId", args.applicationId),
+      )
+      .collect();
+    await Promise.all(
+      existingActivities.map((act) =>
+        ctx.db.patch(act._id, { applicationId: undefined }),
+      ),
+    );
+
+    if (job && job.postedByRef) {
+      const company = job.companyId ? await ctx.db.get(job.companyId) : null;
+      const companyName = company?.name ?? "Unknown Company";
 
       await ctx.db.insert("activities", {
         type: "application_withdrawn",
         target: getTargetForType("application_withdrawn"),
         title: "Application Withdrawn",
-        description: `An application has been withdrawn for the ${job.title} position at ${job.company}`,
-        userId: job.postedBy,
-        relatedUserId: identity.subject,
+        description: `An application has been withdrawn for the ${job.title} position at ${companyName}`,
+        userRef: job.postedByRef,
+        relatedUserRef: applicant._id,
         jobId: application.jobId,
-        applicationId: args.applicationId,
         metadata: {
           jobTitle: job.title,
-          companyName: job.company,
-          applicantName: applicant?.name || "Unknown Applicant",
+          companyName,
+          applicantName: applicant.name,
           notes: "",
         },
         isRead: false,

@@ -1,25 +1,36 @@
-import { sendJobApplicationEmail } from "@/lib/SendJobNotificationMail";
 import { NextResponse } from "next/server";
+import { sendJobApplicationEmail } from "@/lib/SendJobNotificationMail";
+import { sendJobNotificationInputSchema } from "@/lib/ai/schemas";
+import {
+  handleRouteError,
+  parseJsonBody,
+  requireAuthenticatedUser,
+} from "@/lib/api/helpers";
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
-    const { 
-      recipientName, 
-      recipientEmail, 
-      jobTitle, 
-      companyName, 
-      applicantName, 
-      applicationDate, 
-      applicationType, 
-      oldStatus, 
-      newStatus, 
-      notes 
-    } = body;
+    const authResult = await requireAuthenticatedUser({
+      route: "send-job-notification",
+      maxRequests: 20,
+      windowMs: 60_000,
+    });
+    if ("errorResponse" in authResult) return authResult.errorResponse;
 
-    if (!recipientName || !recipientEmail || !jobTitle || !companyName || !applicantName || !applicationDate || !applicationType) {
-      throw new Error("Missing required fields");
-    }
+    const bodyResult = await parseJsonBody(req, sendJobNotificationInputSchema);
+    if ("errorResponse" in bodyResult) return bodyResult.errorResponse;
+
+    const {
+      recipientName,
+      recipientEmail,
+      jobTitle,
+      companyName,
+      applicantName,
+      applicationDate,
+      applicationType,
+      oldStatus,
+      newStatus,
+      notes,
+    } = bodyResult.data;
 
     const emailResponse = await sendJobApplicationEmail(
       recipientName,
@@ -35,21 +46,17 @@ export async function POST(req: Request) {
     );
 
     if (!emailResponse.success) {
-      throw new Error("Failed to send job notification email");
+      return NextResponse.json(
+        { success: false, message: emailResponse.message },
+        { status: 502 },
+      );
     }
 
     return NextResponse.json({
       success: true,
       message: "Job notification email sent successfully",
     });
-  } catch (error: any) {
-    console.error("Error in /api/send-job-notification:", error.message);
-    return NextResponse.json(
-      {
-        success: false,
-        message: error.message || "Internal Server Error",
-      },
-      { status: 500 },
-    );
+  } catch (error) {
+    return handleRouteError(error, "api/send-job-notification");
   }
-} 
+}

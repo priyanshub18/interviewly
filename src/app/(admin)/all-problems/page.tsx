@@ -213,7 +213,7 @@ export default function ProblemViewer() {
             animate={{ opacity: 1 }}
             transition={{ delay: 0.4, duration: 0.8 }}
           >
-            Craft problem to test the interviewer's skills.
+            Craft problems to test the candidate&apos;s skills.
           </motion.p>
           <motion.div
             whileHover={{ scale: 1.05 }}

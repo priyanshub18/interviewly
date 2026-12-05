@@ -128,12 +128,18 @@ export default function JobDetailPage() {
 
     setIsApplying(true);
     try {
-      await applyForJob({
+      const result = await applyForJob({
         jobId: jobId as any,
         coverLetter: coverLetter.trim(),
         resume: resumeUrl || undefined,
       });
-      
+
+      if (result && "activityData" in result && result.activityData) {
+        import("@/lib/sendActivityEmail")
+          .then(({ sendActivityEmail }) => sendActivityEmail(result.activityData))
+          .catch((err) => console.warn("Email notification failed:", err));
+      }
+
       setIsApplyDialogOpen(false);
       setCoverLetter("");
       setResumeUrl("");

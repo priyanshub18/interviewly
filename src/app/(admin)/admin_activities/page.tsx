@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useConvexAuth, useQuery, useMutation } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,13 +45,14 @@ export default function ActivitiesPage() {
   const userRole: "user" | "admin" = "admin";
   const router = useRouter();
 
-  const activitiesQuery = useQuery(api.activities.getUserActivities, {
-    limit,
-    offset,
-  });
+  const { isAuthenticated } = useConvexAuth();
+  const activitiesQuery = useQuery(
+    api.activities.getUserActivities,
+    isAuthenticated ? { limit, offset } : "skip",
+  );
   const unreadCountQuery = useQuery(
     api.activities.getUnreadActivitiesCount,
-    {},
+    isAuthenticated ? {} : "skip",
   );
   const markAsRead = useMutation(api.activities.markActivityAsRead);
   const markAllAsRead = useMutation(api.activities.markAllActivitiesAsRead);

@@ -32,7 +32,7 @@ import { useUser } from "@clerk/nextjs";
 import { useStreamVideoClient } from "@stream-io/video-react-sdk";
 import axios from "axios";
 import { useMutation as useConvexMutation, useMutation, useQuery } from "convex/react";
-import { format } from "date-fns";
+import { format, startOfDay } from "date-fns";
 import { motion } from "framer-motion";
 import {
   ArrowUpRight,
@@ -45,10 +45,9 @@ import {
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
-import { api, api as convexApi } from "../../../../../convex/_generated/api";
-import { getTargetForType } from "../../../../../convex/activities";
+import { api } from "../../../../../convex/_generated/api";
 import UserInfo from "../../../../components/UserInfo";
 
 // Component to display problem info
@@ -112,54 +111,57 @@ function InterviewScheduleUI() {
   });
 
   // Calculate end time options based on start time
-  const getEndTimeOptions = (startTime: string) => {
-    const [hours, minutes] = startTime.split(":").map(Number);
-    const startDate = new Date(formData.date);
-    startDate.setHours(hours, minutes, 0, 0);
+  const getEndTimeOptions = useCallback(
+    (startTime: string) => {
+      const [hours, minutes] = startTime.split(":").map(Number);
+      const startDate = new Date(formData.date);
+      startDate.setHours(hours, minutes, 0, 0);
 
-    return [
-      {
-        label: "1 hour",
-        value: new Date(
-          startDate.getTime() + 60 * 60 * 1000,
-        ).toLocaleTimeString("en-US", {
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        }),
-      },
-      {
-        label: "1.5 hours",
-        value: new Date(
-          startDate.getTime() + 90 * 60 * 1000,
-        ).toLocaleTimeString("en-US", {
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        }),
-      },
-      {
-        label: "2 hours",
-        value: new Date(
-          startDate.getTime() + 120 * 60 * 1000,
-        ).toLocaleTimeString("en-US", {
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        }),
-      },
-      {
-        label: "3 hours",
-        value: new Date(
-          startDate.getTime() + 180 * 60 * 1000,
-        ).toLocaleTimeString("en-US", {
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        }),
-      },
-    ];
-  };
+      return [
+        {
+          label: "1 hour",
+          value: new Date(
+            startDate.getTime() + 60 * 60 * 1000,
+          ).toLocaleTimeString("en-US", {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          }),
+        },
+        {
+          label: "1.5 hours",
+          value: new Date(
+            startDate.getTime() + 90 * 60 * 1000,
+          ).toLocaleTimeString("en-US", {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          }),
+        },
+        {
+          label: "2 hours",
+          value: new Date(
+            startDate.getTime() + 120 * 60 * 1000,
+          ).toLocaleTimeString("en-US", {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          }),
+        },
+        {
+          label: "3 hours",
+          value: new Date(
+            startDate.getTime() + 180 * 60 * 1000,
+          ).toLocaleTimeString("en-US", {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          }),
+        },
+      ];
+    },
+    [formData.date],
+  );
 
   // Update end time when start time changes
   useEffect(() => {
@@ -167,11 +169,7 @@ function InterviewScheduleUI() {
       const endOptions = getEndTimeOptions(formData.time);
       setFormData((prev) => ({ ...prev, endTime: endOptions[0].value }));
     }
-  }, [formData.time, formData.date]);
-
-  useEffect(() => {
-    //console.log(formData);
-  }, [formData]);
+  }, [formData.time, formData.endTime, getEndTimeOptions]);
 
   // Check for localStorage data when component mounts
   useEffect(() => {
@@ -215,7 +213,17 @@ function InterviewScheduleUI() {
     };
   }, []);
   const router = useRouter();
-  const createActivity = useConvexMutation(convexApi.activities.createActivity);
+  const createActivity = useConvexMutation(api.activities.createActivity);
+
+  useEffect(() => {
+    if (user?.id) {
+      setFormData((prev) =>
+        prev.interviewerIds.length === 0
+          ? { ...prev, interviewerIds: [user.id] }
+          : prev,
+      );
+    }
+  }, [user?.id]);
   const scheduleMeeting = async () => {
     if (!client || !user) return;
     if (!formData.candidateId || formData.interviewerIds.length === 0) {
@@ -268,7 +276,7 @@ function InterviewScheduleUI() {
           },
         },
       });
-      const user2 = users.find((u) => u.clerkId === user?.id);
+      const candidate = users.find((u) => u.clerkId === candidateId);
       await createInterview({
         title,
         description,
@@ -279,24 +287,30 @@ function InterviewScheduleUI() {
         interviewerIds,
         questions: formData.questionId,
       });
-      const emailResponse = await axios.post("/api/send-email", {
-        name: user2?.name,
-        title,
-        email: user2?.email,
-        date: formData.date,
-        time: formData.time,
-        endTime: formData.endTime,
-        type: "Video Interview",
-      });
-      if (emailResponse.data.success) {
-        toast.success("Mail Sent Successfully");
-      } else {
-        toast.error("Failed to Send Mail!. Check your internet connection");
+
+      if (candidate?.email) {
+        try {
+          const emailResponse = await axios.post("/api/send-email", {
+            name: candidate.name || "Candidate",
+            title,
+            email: candidate.email,
+            date: format(meetingDate, "PPP"),
+            time: formData.time,
+            endTime: formData.endTime,
+            type: "Video Interview",
+          });
+          if (emailResponse.data.success) {
+            toast.success("Confirmation email sent to candidate");
+          }
+        } catch (emailErr) {
+          console.warn("Interview scheduled, but email notification failed:", emailErr);
+        }
       }
+
       // Create activity for candidate
       await createActivity({
         type: "meeting_scheduled",
-        target: getTargetForType("meeting_scheduled"),
+        target: "user",
         title: "Interview Scheduled",
         description: `Your interview for '${title}' has been scheduled on ${meetingDate.toLocaleString()}`,
         userId: candidateId,
@@ -412,11 +426,15 @@ function InterviewScheduleUI() {
   const defaultTab =
     grouped.live && grouped.live.length > 0 ? "live" : "upcoming";
   const [selectedTab, setSelectedTab] = useState(defaultTab);
+  const liveCount = grouped.live?.length ?? 0;
   // Keep tab in sync if live interviews appear/disappear
   useEffect(() => {
-    if (grouped.live && grouped.live.length > 0) setSelectedTab("live");
-    else if (selectedTab === "live") setSelectedTab("upcoming");
-  }, [grouped.live?.length]);
+    setSelectedTab((prev) => {
+      if (liveCount > 0) return "live";
+      if (prev === "live") return "upcoming";
+      return prev;
+    });
+  }, [liveCount]);
 
   // Wizard step state
   const [step, setStep] = useState(1);
@@ -652,7 +670,7 @@ function InterviewScheduleUI() {
                           onSelect={(date) =>
                             date && setFormData({ ...formData, date })
                           }
-                          disabled={(date) => date < new Date()}
+                          disabled={(date) => date < startOfDay(new Date())}
                           initialFocus
                         />
                       </PopoverContent>

@@ -119,7 +119,7 @@ export default function QuizPage() {
   useEffect(() => {
     if (!normalizedQuizId) {
       toast.error("Quiz ID is missing");
-      router.push("/quizzes");
+      router.push("/quiz/view");
       return;
     }
 
@@ -154,6 +154,8 @@ export default function QuizPage() {
     }
   }, [normalizedQuizId, quizData, quizConfigData, router]);
 
+  const handleTimeUpRef = useRef<() => void>(() => {});
+
   // Timer effect
   useEffect(() => {
     if (
@@ -179,7 +181,7 @@ export default function QuizPage() {
         setTimeLeft((prevTime) => {
           if (prevTime <= 1) {
             clearInterval(timerRef.current);
-            handleTimeUp();
+            handleTimeUpRef.current();
             return 0;
           }
           return prevTime - 1;
@@ -190,7 +192,13 @@ export default function QuizPage() {
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [currentQuestion, quizStarted, quizFinished, quiz.questions]);
+  }, [
+    currentQuestion,
+    quizStarted,
+    quizFinished,
+    quiz.questions,
+    quizConfig.difficulty,
+  ]);
 
   // Cleanup timer on unmount
   useEffect(() => {
@@ -245,6 +253,7 @@ export default function QuizPage() {
       }, 1500);
     }
   };
+  handleTimeUpRef.current = handleTimeUp;
 
   const addToDB = useMutation(api.quizzes.saveQuizRecord);
 
@@ -364,11 +373,15 @@ export default function QuizPage() {
 
       const questionsData = quiz.questions.map((q, idx) => {
         const answer = quizResults.answers[idx];
+        const selectedText =
+          answer && answer.selectedAnswer !== null
+            ? (q.options[answer.selectedAnswer] ?? "Skipped")
+            : "Skipped";
         return {
           id: `q-${idx + 1}`,
           question: q.question,
-          yourAnswer: answer ? q.options[answer.selectedAnswer] : "Skipped",
-          correctAnswer: q.options[q.correct],
+          yourAnswer: selectedText,
+          correctAnswer: q.options[q.correct] ?? "",
           isCorrect: answer ? answer.isCorrect : false,
           timeSpent: formatTime(quizResults.questionTimes[idx] || 0),
         };

@@ -11,7 +11,8 @@ import {
   MapPin,
 } from "lucide-react";
 import { useState } from "react";
-import { Doc } from "../../../../../convex/_generated/dataModel";
+import type { FunctionReturnType } from "convex/server";
+import { api } from "../../../../../convex/_generated/api";
 import { Badge } from "../../../../components/ui/badge";
 import { Button } from "../../../../components/ui/button";
 import {
@@ -23,7 +24,7 @@ import {
 } from "../../../../components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "../../../../components/ui/avatar";
 
-type Interview = Doc<"interviews">;
+type Interview = FunctionReturnType<typeof api.interviews.getMyInterviews>[number];
 
 interface StudentMeetingCardProps {
   interview: Interview;
@@ -217,7 +218,9 @@ function StudentMeetingCard({ interview, interviewerInfos = [] }: StudentMeeting
         <CardContent className="pt-0">
           {/* Action Button */}
           <div className="mt-auto">
-            {interview.status === "scheduled" && (
+            {(interview.status === "upcoming" ||
+              interview.status === "live" ||
+              interview.status === "ongoing") && (
               <Button
                 className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium"
                 onClick={() => {

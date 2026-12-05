@@ -557,7 +557,7 @@ export default function MyApplicationsPage() {
               No applications yet
             </h3>
             <p className={`mb-6 ${currenttheme2.text.secondary}`}>
-              You haven't applied to any jobs yet. Start exploring
+              You haven&apos;t applied to any jobs yet. Start exploring
               opportunities!
             </p>
             <Link href="/jobs">

@@ -286,7 +286,7 @@ const LandingPart = () => {
                       <div className="bg-gray-900/80 rounded-xl p-4 text-sm font-mono h-full overflow-hidden border border-blue-600/30 backdrop-blur-sm">
                         <div className="text-blue-400 mb-3 flex items-center gap-2">
                           <div className="w-2 h-2 bg-blue-400 rounded-full animate-pulse"></div>
-                          // AI-Suggested: Optimized algorithm
+                          {"// AI-Suggested: Optimized algorithm"}
                         </div>
                         <div className="text-blue-400 mb-2 font-bold">
                           function findDuplicates(array) {"{"}

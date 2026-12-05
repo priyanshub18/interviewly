@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import Image from "next/image";
 import { motion } from "framer-motion";
 
 const TrustedCompanies = () => {
@@ -156,9 +157,12 @@ const TrustedCompanies = () => {
                   <div className="relative z-10 flex flex-col items-center justify-center h-full space-y-3">
                     {/* Company Icon */}
                     <div className="w-12 h-12 flex items-center justify-center">
-                      <img
+                      <Image
                         src={company.icon}
                         alt={`${company.name} logo`}
+                        width={40}
+                        height={40}
+                        unoptimized
                         className="w-10 h-10 filter invert brightness-0 group-hover:brightness-100 transition-all duration-500"
                         style={{ filter: "invert(1) brightness(2)" }}
                       />

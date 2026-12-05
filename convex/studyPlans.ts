@@ -1,27 +1,31 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, type QueryCtx } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
+import {
+  getCurrentUser,
+  getOrCreateCompany,
+  requireUser,
+} from "./lib/db";
+import { studyPlanDayValidator } from "./lib/validators";
 
-const studyPlanDayValidator = v.object({
-  day: v.number(),
-  topics: v.optional(
-    v.array(
-      v.object({
-        topic: v.string(),
-        hours_allocated: v.number(),
-        focus_area: v.string(),
-        notes: v.optional(v.string()),
-        completed: v.optional(v.boolean()),
-      }),
-    ),
-  ),
-  notes: v.optional(v.string()),
-});
+async function hydrateStudyPlan(ctx: QueryCtx, plan: Doc<"studyPlans">) {
+  const [company, owner] = await Promise.all([
+    plan.companyId ? ctx.db.get(plan.companyId) : null,
+    plan.userRef ? ctx.db.get(plan.userRef) : null,
+  ]);
+  return {
+    ...plan,
+    companyName: company?.name ?? "Unknown Company",
+    userId: owner?.clerkId ?? "",
+  };
+}
 
 // Save a new study plan
 export const saveStudyPlan = mutation({
   args: {
     jobTitle: v.string(),
     companyName: v.string(),
+    jobId: v.optional(v.id("jobs")),
     jobLevel: v.string(),
     userSkills: v.array(v.string()),
     requiredSkills: v.array(v.string()),
@@ -31,15 +35,15 @@ export const saveStudyPlan = mutation({
     completedTopics: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Unauthorized");
-
+    const user = await requireUser(ctx);
+    const companyId = await getOrCreateCompany(ctx, args.companyName || "General");
     const now = Date.now();
 
     return await ctx.db.insert("studyPlans", {
-      userId: identity.subject,
+      userRef: user._id,
+      companyId,
+      ...(args.jobId ? { jobId: args.jobId } : {}),
       jobTitle: args.jobTitle,
-      companyName: args.companyName,
       jobLevel: args.jobLevel,
       userSkills: args.userSkills,
       requiredSkills: args.requiredSkills,
@@ -53,57 +57,58 @@ export const saveStudyPlan = mutation({
   },
 });
 
-// Get all study plans for a user (newest first)
+// Get all study plans for the authenticated user
 export const getUserStudyPlans = query({
   args: {},
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return [];
+    const user = await getCurrentUser(ctx);
+    if (!user) return [];
 
-    const studyPlans = await ctx.db
+    const plans = await ctx.db
       .query("studyPlans")
-      .withIndex("by_user_id", (q) => q.eq("userId", identity.subject))
+      .withIndex("by_user_ref_and_created_at", (q) => q.eq("userRef", user._id))
       .order("desc")
       .collect();
 
-    return studyPlans;
+    return await Promise.all(plans.map((p) => hydrateStudyPlan(ctx, p)));
   },
 });
 
-// Get the most recent study plan for a user
+// Get the most recent study plan for the authenticated user
 export const getMostRecentStudyPlan = query({
   args: {},
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return null;
+    const user = await getCurrentUser(ctx);
+    if (!user) return null;
 
-    const studyPlan = await ctx.db
+    const plan = await ctx.db
       .query("studyPlans")
-      .withIndex("by_user_id", (q) => q.eq("userId", identity.subject))
+      .withIndex("by_user_ref_and_created_at", (q) => q.eq("userRef", user._id))
       .order("desc")
       .first();
 
-    return studyPlan;
+    return plan ? await hydrateStudyPlan(ctx, plan) : null;
   },
 });
 
-// Get study plans created within the last N days
+// Get study plans created within the last N days using compound index range
 export const getRecentStudyPlans = query({
   args: { days: v.number() },
   handler: async (ctx, { days }) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return [];
+    const user = await getCurrentUser(ctx);
+    if (!user) return [];
 
     const cutoffTime = Date.now() - days * 24 * 60 * 60 * 1000;
 
-    const studyPlans = await ctx.db
+    const plans = await ctx.db
       .query("studyPlans")
-      .withIndex("by_user_id", (q) => q.eq("userId", identity.subject))
-      .filter((q) => q.gte(q.field("createdAt"), cutoffTime))
+      .withIndex("by_user_ref_and_created_at", (q) =>
+        q.eq("userRef", user._id).gte("createdAt", cutoffTime),
+      )
       .order("desc")
       .collect();
 
-    return studyPlans;
+    return await Promise.all(plans.map((p) => hydrateStudyPlan(ctx, p)));
   },
 });
 
@@ -113,27 +118,34 @@ export const updateStudyPlan = mutation({
     studyPlanId: v.id("studyPlans"),
     jobTitle: v.string(),
     companyName: v.string(),
+    jobId: v.optional(v.id("jobs")),
     jobLevel: v.string(),
     userSkills: v.array(v.string()),
     requiredSkills: v.array(v.string()),
     prepDays: v.number(),
     hoursPerDay: v.number(),
     studyPlan: v.array(studyPlanDayValidator),
-    completedTopics: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Unauthorized");
+    const user = await requireUser(ctx);
 
-    const { studyPlanId, ...updateData } = args;
-
-    const existingPlan = await ctx.db.get(studyPlanId);
-    if (!existingPlan || existingPlan.userId !== identity.subject) {
+    const existingPlan = await ctx.db.get(args.studyPlanId);
+    if (!existingPlan || existingPlan.userRef !== user._id) {
       throw new Error("Unauthorized to update this study plan");
     }
 
-    return await ctx.db.patch(studyPlanId, {
-      ...updateData,
+    const companyId = await getOrCreateCompany(ctx, args.companyName);
+
+    return await ctx.db.patch(args.studyPlanId, {
+      companyId,
+      ...(args.jobId ? { jobId: args.jobId } : {}),
+      jobTitle: args.jobTitle,
+      jobLevel: args.jobLevel,
+      userSkills: args.userSkills,
+      requiredSkills: args.requiredSkills,
+      prepDays: args.prepDays,
+      hoursPerDay: args.hoursPerDay,
+      studyPlan: args.studyPlan,
       updatedAt: Date.now(),
     });
   },
@@ -147,22 +159,20 @@ export const updateStudyPlanProgress = mutation({
     studyPlan: v.optional(v.array(studyPlanDayValidator)),
   },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Unauthorized");
+    const user = await requireUser(ctx);
 
     const existingPlan = await ctx.db.get(args.studyPlanId);
-    if (!existingPlan || existingPlan.userId !== identity.subject) {
+    if (!existingPlan || existingPlan.userRef !== user._id) {
       throw new Error("Unauthorized to update progress for this study plan");
     }
 
-    const updatedAt = Date.now();
     await ctx.db.patch(args.studyPlanId, {
       completedTopics: args.completedTopics,
       ...(args.studyPlan ? { studyPlan: args.studyPlan } : {}),
-      updatedAt,
+      updatedAt: Date.now(),
     });
 
-    return { success: true, updatedAt };
+    return { success: true, updatedAt: Date.now() };
   },
 });
 
@@ -170,11 +180,10 @@ export const updateStudyPlanProgress = mutation({
 export const deleteStudyPlan = mutation({
   args: { studyPlanId: v.id("studyPlans") },
   handler: async (ctx, { studyPlanId }) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Unauthorized");
+    const user = await requireUser(ctx);
 
     const existingPlan = await ctx.db.get(studyPlanId);
-    if (!existingPlan || existingPlan.userId !== identity.subject) {
+    if (!existingPlan || existingPlan.userRef !== user._id) {
       throw new Error("Unauthorized to delete this study plan");
     }
 

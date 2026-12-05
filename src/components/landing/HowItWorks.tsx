@@ -13,6 +13,7 @@ const HowInterviewlyWorks = () => {
   const containerRef = useRef(null);
 
   useEffect(() => {
+    const node = containerRef.current;
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
@@ -22,13 +23,13 @@ const HowInterviewlyWorks = () => {
       { threshold: 0.1, rootMargin: "-100px" },
     );
 
-    if (containerRef.current) {
-      observer.observe(containerRef.current);
+    if (node) {
+      observer.observe(node);
     }
 
     return () => {
-      if (containerRef.current) {
-        observer.unobserve(containerRef.current);
+      if (node) {
+        observer.unobserve(node);
       }
     };
   }, []);
