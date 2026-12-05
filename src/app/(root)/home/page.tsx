@@ -231,29 +231,16 @@ const Home = () => {
             </motion.div>
 
             {isCandidate && (
-              <>
-                <motion.div
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.98 }}
+              <motion.div
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.98 }}
+              >
+                <Button
+                  variant="outline"
+                  className="border-blue-200 dark:border-blue-600 text-blue-700 dark:text-blue-300 gap-2"
+                  onClick={() => router.push("/make-resume")}
                 >
-                  <Button
-                    variant="outline"
-                    className="border-cyan-500/50 text-cyan-400 hover:bg-cyan-500/10 gap-2"
-                    onClick={() => router.push("/ai-interview")}
-                  >
-                    AI Voice Interview
-                  </Button>
-                </motion.div>
-                <motion.div
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.98 }}
-                >
-                  <Button
-                    variant="outline"
-                    className="border-blue-200 dark:border-blue-600 text-blue-700 dark:text-blue-300 gap-2"
-                    onClick={() => router.push("/make-resume")}
-                  >
-                    Create Resume
+                  Create Resume
                     <svg
                       xmlns="http://www.w3.org/2000/svg"
                       width="16"
@@ -270,7 +257,6 @@ const Home = () => {
                     </svg>
                   </Button>
                 </motion.div>
-              </>
             )}
 
             {!isCandidate && (

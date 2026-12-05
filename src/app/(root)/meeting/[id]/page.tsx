@@ -7,7 +7,7 @@ import useGetCallById from "../../../../hooks/useGetCallById";
 import { useUser } from "@clerk/nextjs";
 import { StreamCall, StreamTheme } from "@stream-io/video-react-sdk";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "convex/react";
 import { api } from "../../../../../convex/_generated/api";
 
@@ -16,18 +16,21 @@ function MeetingPage() {
   const { isLoaded } = useUser();
   const { call, isCallLoading } = useGetCallById(id);
   const streamCallId = Array.isArray(id) ? id[0] : (id as string);
-  const codeId = useQuery(
+
+  const codeIds = useQuery(
     api.interviews.getCodesIdByStreamCallId,
     streamCallId ? { streamCallId } : "skip",
   );
-  const questions = useQuery(
+
+  const fetchedQuestions = useQuery(
     api.questions.getQuestionsById,
-    codeId ? { ids: codeId } : "skip",
+    codeIds && codeIds.length > 0 ? { ids: codeIds } : "skip",
   );
-  useEffect(() => {
-    //console.log(codeId);
-    //console.log("questions", questions);
-  }, [codeId]);
+
+  // Explicit [] when interview has no coding questions assigned
+  const questions =
+    codeIds && codeIds.length === 0 ? [] : (fetchedQuestions ?? []);
+
   const [isSetupComplete, setIsSetupComplete] = useState(false);
 
   if (!isLoaded || isCallLoading) return <LoaderUI />;
@@ -46,8 +49,7 @@ function MeetingPage() {
         {!isSetupComplete ? (
           <MeetingSetup onSetupComplete={() => setIsSetupComplete(true)} />
         ) : (
-          //   <div>Hel</div>
-          <MeetingRoom questions={questions} />
+          <MeetingRoom questions={questions} streamCallId={streamCallId} />
         )}
       </StreamTheme>
     </StreamCall>

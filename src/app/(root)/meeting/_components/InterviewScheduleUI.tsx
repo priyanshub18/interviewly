@@ -21,7 +21,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { TIME_SLOTS } from "@/constants";
 import {
   cn,
   getCandidateInfo,
@@ -45,7 +44,7 @@ import {
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import { api } from "../../../../../convex/_generated/api";
 import UserInfo from "../../../../components/UserInfo";
@@ -68,6 +67,30 @@ const ProblemInfo = ({ problem }) => (
     </span>
   </div>
 );
+const formatHHMM = (d: Date) =>
+  `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+
+const addMinutesToTime = (
+  baseDate: Date,
+  timeStr: string,
+  minutesToAdd: number,
+) => {
+  const [h, m] = timeStr.split(":").map(Number);
+  const d = new Date(baseDate);
+  d.setHours(Number.isFinite(h) ? h : 0, Number.isFinite(m) ? m : 0, 0, 0);
+  d.setMinutes(d.getMinutes() + minutesToAdd);
+  return formatHHMM(d);
+};
+
+// Default to 5 minutes from now (works at any hour, 24/7)
+const getDefaultTime = () => {
+  const d = new Date(Date.now() + 5 * 60 * 1000);
+  return formatHHMM(d);
+};
+
+const getDefaultEndTime = (startTime: string, baseDate = new Date()) =>
+  addMinutesToTime(baseDate, startTime, 60);
+
 function InterviewScheduleUI() {
   const client = useStreamVideoClient();
   const { user } = useUser();
@@ -80,96 +103,47 @@ function InterviewScheduleUI() {
   const candidates = users?.filter((u) => u.role === "candidate");
   const interviewers = users?.filter((u) => u.role === "interviewer");
 
-  // Get current time and set default time to next available slot
-  const getDefaultTime = () => {
-    const now = new Date();
-    const currentHour = now.getHours();
-    const currentMinute = now.getMinutes();
-
-    // Find next available time slot
-    for (const timeSlot of TIME_SLOTS) {
-      const [hours, minutes] = timeSlot.split(":").map(Number);
-      if (
-        hours > currentHour ||
-        (hours === currentHour && minutes > currentMinute)
-      ) {
-        return timeSlot;
-      }
-    }
-    return TIME_SLOTS[0]; // Default to first slot if all are past
-  };
-
-  const [formData, setFormData] = useState({
-    title: "",
-    description: "",
-    date: new Date(),
-    time: getDefaultTime(),
-    endTime: "", // New field for end time
-    candidateId: "",
-    interviewerIds: user?.id ? [user.id] : [],
-    questionId: [],
+  const [formData, setFormData] = useState(() => {
+    const defaultStart = getDefaultTime();
+    const today = new Date();
+    return {
+      title: "",
+      description: "",
+      date: today,
+      time: defaultStart,
+      endTime: getDefaultEndTime(defaultStart, today),
+      candidateId: "",
+      interviewerIds: user?.id ? [user.id] : [],
+      questionId: [] as string[],
+    };
   });
 
-  // Calculate end time options based on start time
-  const getEndTimeOptions = useCallback(
-    (startTime: string) => {
-      const [hours, minutes] = startTime.split(":").map(Number);
-      const startDate = new Date(formData.date);
-      startDate.setHours(hours, minutes, 0, 0);
+  const applyQuickStart = (offsetMinutes: number) => {
+    const start = new Date(Date.now() + offsetMinutes * 60 * 1000);
+    const end = new Date(start.getTime() + 60 * 60 * 1000);
+    setFormData((prev) => ({
+      ...prev,
+      date: start,
+      time: formatHHMM(start),
+      endTime: formatHHMM(end),
+    }));
+  };
 
-      return [
-        {
-          label: "1 hour",
-          value: new Date(
-            startDate.getTime() + 60 * 60 * 1000,
-          ).toLocaleTimeString("en-US", {
-            hour: "2-digit",
-            minute: "2-digit",
-            hour12: false,
-          }),
-        },
-        {
-          label: "1.5 hours",
-          value: new Date(
-            startDate.getTime() + 90 * 60 * 1000,
-          ).toLocaleTimeString("en-US", {
-            hour: "2-digit",
-            minute: "2-digit",
-            hour12: false,
-          }),
-        },
-        {
-          label: "2 hours",
-          value: new Date(
-            startDate.getTime() + 120 * 60 * 1000,
-          ).toLocaleTimeString("en-US", {
-            hour: "2-digit",
-            minute: "2-digit",
-            hour12: false,
-          }),
-        },
-        {
-          label: "3 hours",
-          value: new Date(
-            startDate.getTime() + 180 * 60 * 1000,
-          ).toLocaleTimeString("en-US", {
-            hour: "2-digit",
-            minute: "2-digit",
-            hour12: false,
-          }),
-        },
-      ];
-    },
-    [formData.date],
-  );
+  const applyDurationMinutes = (durationMinutes: number) => {
+    if (!formData.time) return;
+    const nextEnd = addMinutesToTime(formData.date, formData.time, durationMinutes);
+    setFormData((prev) => ({ ...prev, endTime: nextEnd }));
+  };
 
-  // Update end time when start time changes
+  // Ensure endTime is initialized if start time is set without an end time
   useEffect(() => {
     if (formData.time && !formData.endTime) {
-      const endOptions = getEndTimeOptions(formData.time);
-      setFormData((prev) => ({ ...prev, endTime: endOptions[0].value }));
+      setFormData((prev) => ({
+        ...prev,
+        endTime: addMinutesToTime(prev.date, prev.time, 60),
+      }));
     }
-  }, [formData.time, formData.endTime, getEndTimeOptions]);
+  }, [formData.time, formData.endTime]);
 
   // Check for localStorage data when component mounts
   useEffect(() => {
@@ -247,22 +221,25 @@ function InterviewScheduleUI() {
         candidateId,
         interviewerIds,
       } = formData;
-      //check if the time is in the past and give toast that it is not possible
-      const currentTime = new Date();
-      const meetingTime = new Date(date);
-      meetingTime.setHours(
-        parseInt(time.split(":")[0]),
-        parseInt(time.split(":")[1]),
-        0,
-      );
-      if (meetingTime < currentTime) {
-        toast.error("Cannot schedule an interview in the past");
+      // Allow scheduling starting right now (2-minute grace window so "Start Now" works smoothly)
+      const currentTime = new Date(Date.now() - 2 * 60 * 1000);
+      const [startH, startM] = time.split(":").map(Number);
+      const [endH, endM] = endTime.split(":").map(Number);
 
+      const meetingDate = new Date(date);
+      meetingDate.setHours(startH, startM, 0, 0);
+
+      if (meetingDate < currentTime) {
+        toast.error("Cannot schedule an interview in the past");
         return;
       }
-      const [hours, minutes] = time.split(":");
-      const meetingDate = new Date(date);
-      meetingDate.setHours(parseInt(hours), parseInt(minutes), 0);
+
+      const endMeetingDate = new Date(date);
+      endMeetingDate.setHours(endH, endM, 0, 0);
+      // If end time crosses midnight (e.g. 23:30 -> 00:30), roll end date to next day
+      if (endMeetingDate <= meetingDate) {
+        endMeetingDate.setDate(endMeetingDate.getDate() + 1);
+      }
 
       const id = crypto.randomUUID();
       const call = client.call("default", id);
@@ -281,6 +258,7 @@ function InterviewScheduleUI() {
         title,
         description,
         startTime: meetingDate.getTime(),
+        endTime: endMeetingDate.getTime(),
         status: "upcoming",
         streamCallId: id,
         candidateId,
@@ -326,12 +304,14 @@ function InterviewScheduleUI() {
       // Clear any remaining localStorage data
       localStorage.removeItem("scheduledInterviewData");
 
+      const nextDefaultStart = getDefaultTime();
+      const nextToday = new Date();
       setFormData({
         title: "",
         description: "",
-        date: new Date(),
-        time: getDefaultTime(),
-        endTime: "",
+        date: nextToday,
+        time: nextDefaultStart,
+        endTime: getDefaultEndTime(nextDefaultStart, nextToday),
         candidateId: "",
         interviewerIds: user?.id ? [user.id] : [],
         questionId: [],
@@ -677,65 +657,104 @@ function InterviewScheduleUI() {
                     </Popover>
                   </div>
 
-                  {/* Time Selection */}
+                  {/* Quick Start Presets */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-gray-500 dark:text-gray-400">
+                      Quick start:
+                    </span>
+                    {[
+                      { label: "Now (+2m)", mins: 2 },
+                      { label: "+15 min", mins: 15 },
+                      { label: "+30 min", mins: 30 },
+                      { label: "+1 hour", mins: 60 },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => applyQuickStart(preset.mins)}
+                        className="px-2.5 py-1 rounded-md text-xs font-medium bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Any-Time Selection (24/7 minute precision) */}
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <label className="text-xs text-gray-600 dark:text-gray-400">
-                        Start Time
+                      <label className="text-xs text-gray-600 dark:text-gray-400 flex items-center gap-1">
+                        <Clock className="h-3.5 w-3.5" /> Start Time (any time)
                       </label>
-                      <Select
+                      <Input
+                        type="time"
                         value={formData.time}
-                        onValueChange={(time) =>
-                          setFormData({ ...formData, time })
-                        }
-                      >
-                        <SelectTrigger className={`border-blue-200 focus:ring-blue-400 ${
-                          step === 1 && !formData.time ? "border-red-300 focus:ring-red-400" : ""
-                        }`}>
-                          <Clock className="mr-2 h-4 w-4" />
-                          <SelectValue placeholder="Start time" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {TIME_SLOTS.map((time) => (
-                            <SelectItem key={time} value={time}>
-                              {time}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                        onChange={(e) => {
+                          const newStart = e.target.value;
+                          setFormData((prev) => ({
+                            ...prev,
+                            time: newStart,
+                            endTime: newStart
+                              ? addMinutesToTime(prev.date, newStart, 60)
+                              : prev.endTime,
+                          }));
+                        }}
+                        className={`border-blue-200 focus:border-blue-400 focus:ring-blue-400 ${
+                          step === 1 && !formData.time
+                            ? "border-red-300 focus:border-red-400 focus:ring-red-400"
+                            : ""
+                        }`}
+                      />
                     </div>
 
                     <div className="space-y-2">
-                      <label className="text-xs text-gray-600 dark:text-gray-400">
-                        End Time
+                      <label className="text-xs text-gray-600 dark:text-gray-400 flex items-center gap-1">
+                        <Clock className="h-3.5 w-3.5" /> End Time (any time)
                       </label>
-                      <Select
+                      <Input
+                        type="time"
                         value={formData.endTime}
-                        onValueChange={(endTime) =>
-                          setFormData({ ...formData, endTime })
+                        onChange={(e) =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            endTime: e.target.value,
+                          }))
                         }
-                      >
-                        <SelectTrigger className={`border-blue-200 focus:ring-blue-400 ${
-                          step === 1 && !formData.endTime ? "border-red-300 focus:ring-red-400" : ""
-                        }`}>
-                          <Clock className="mr-2 h-4 w-4" />
-                          <SelectValue placeholder="End time" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {getEndTimeOptions(formData.time).map((option) => (
-                            <SelectItem key={option.value} value={option.value}>
-                              {option.value} ({option.label})
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                        className={`border-blue-200 focus:border-blue-400 focus:ring-blue-400 ${
+                          step === 1 && !formData.endTime
+                            ? "border-red-300 focus:border-red-400 focus:ring-red-400"
+                            : ""
+                        }`}
+                      />
                     </div>
+                  </div>
+
+                  {/* Quick Duration Chips */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-gray-500 dark:text-gray-400">
+                      Duration:
+                    </span>
+                    {[
+                      { label: "30m", mins: 30 },
+                      { label: "45m", mins: 45 },
+                      { label: "1h", mins: 60 },
+                      { label: "1.5h", mins: 90 },
+                      { label: "2h", mins: 120 },
+                    ].map((dur) => (
+                      <button
+                        key={dur.label}
+                        type="button"
+                        onClick={() => applyDurationMinutes(dur.mins)}
+                        className="px-2.5 py-1 rounded-md text-xs font-medium bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700 hover:border-blue-400 transition-colors"
+                      >
+                        {dur.label}
+                      </button>
+                    ))}
                   </div>
 
                   {/* Duration Display */}
                   {formData.time && formData.endTime && (
                     <div className="text-xs text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 p-2 rounded-md">
-                      Duration:{" "}
+                      Scheduled duration:{" "}
                       {(() => {
                         const [startHours, startMinutes] = formData.time
                           .split(":")
@@ -744,11 +763,13 @@ function InterviewScheduleUI() {
                           .split(":")
                           .map(Number);
                         const startTotal = startHours * 60 + startMinutes;
-                        const endTotal = endHours * 60 + endMinutes;
+                        let endTotal = endHours * 60 + endMinutes;
+                        const crossesMidnight = endTotal <= startTotal;
+                        if (crossesMidnight) endTotal += 24 * 60;
                         const durationMinutes = endTotal - startTotal;
                         const hours = Math.floor(durationMinutes / 60);
                         const minutes = durationMinutes % 60;
-                        return `${hours}h ${minutes}m`;
+                        return `${hours}h ${minutes}m${crossesMidnight ? " (ends next day)" : ""}`;
                       })()}
                     </div>
                   )}
@@ -757,13 +778,23 @@ function InterviewScheduleUI() {
             )}
             {step === 2 && (
               <div className="space-y-6 pb-4">
-                {/* PROBLEMS */}
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-sm font-medium">
-                    Problems<span className="text-red-500">*</span>
-                  </label>
+                {/* PROBLEMS (OPTIONAL) */}
+                <div className="flex items-center justify-between mb-1">
+                  <div>
+                    <label className="text-sm font-medium">
+                      Coding Questions{" "}
+                      <span className="text-xs font-normal text-muted-foreground">
+                        (Optional)
+                      </span>
+                    </label>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Skip for behavioral/discussion rounds — private interviewer
+                      notes and a live shared code scratchpad are always included.
+                    </p>
+                  </div>
                   <Button
-                    className="bg-blue-600 hover:bg-blue-700 transition-all font-medium text-white p-2"
+                    type="button"
+                    className="bg-blue-600 hover:bg-blue-700 transition-all font-medium text-white p-2 shrink-0"
                     onClick={() => router.push("/create-problem")}
                   >
                     <ArrowUpRight className="w-4 h-4 mr-1" />
@@ -771,7 +802,7 @@ function InterviewScheduleUI() {
                   </Button>
                 </div>
                 <div className="space-y-2">
-                  <div className="border border-blue-200 rounded-md p-3 min-h-24 flex flex-wrap gap-2 mb-2">
+                  <div className="border border-blue-200 rounded-md p-3 min-h-20 flex flex-wrap gap-2 mb-2">
                     {selectedProblems.length > 0 ? (
                       selectedProblems.map((problem) => (
                         <motion.div
@@ -785,6 +816,7 @@ function InterviewScheduleUI() {
                         >
                           <ProblemInfo problem={problem} />
                           <motion.button
+                            type="button"
                             onClick={() => removeProblem(problem.q_id)}
                             className="hover:text-destructive transition-colors"
                             whileHover={{ rotate: 90 }}
@@ -796,7 +828,8 @@ function InterviewScheduleUI() {
                       ))
                     ) : (
                       <p className="text-sm text-muted-foreground">
-                        No Problems selected
+                        No coding questions selected (optional — you can schedule
+                        without any)
                       </p>
                     )}
                   </div>

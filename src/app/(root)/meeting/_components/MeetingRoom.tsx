@@ -27,7 +27,13 @@ import CodeEditor from "../_components/CodeEditor";
 import { useUserRoles } from "../../../../hooks/useUserRoles";
 // import CodeEditor from "./CodeEditor";
 
-function MeetingRoom({ questions }: { questions: any }) {
+function MeetingRoom({
+  questions,
+  streamCallId,
+}: {
+  questions: any;
+  streamCallId: string;
+}) {
   const router = useRouter();
   const [layout, setLayout] = useState<"grid" | "speaker">("speaker");
   const [showParticipants, setShowParticipants] = useState(false);
@@ -191,7 +197,7 @@ function MeetingRoom({ questions }: { questions: any }) {
             minSize={25}
             className="bg-background"
           >
-            <CodeEditor questions={questions} />
+            <CodeEditor questions={questions} streamCallId={streamCallId} />
           </ResizablePanel>
         </ResizablePanelGroup>
       </motion.div>

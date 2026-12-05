@@ -15,6 +15,7 @@ import type {
 } from "convex/server";
 import type * as activities from "../activities.js";
 import type * as aiInterviews from "../aiInterviews.js";
+import type * as codeSessions from "../codeSessions.js";
 import type * as comments from "../comments.js";
 import type * as companies from "../companies.js";
 import type * as crons from "../crons.js";
@@ -41,6 +42,7 @@ import type * as users from "../users.js";
 declare const fullApi: ApiFromModules<{
   activities: typeof activities;
   aiInterviews: typeof aiInterviews;
+  codeSessions: typeof codeSessions;
   comments: typeof comments;
   companies: typeof companies;
   crons: typeof crons;

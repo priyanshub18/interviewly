@@ -13,7 +13,6 @@ import {
   Bell,
   MapPin,
   LucideHome,
-  Mic,
 } from "lucide-react";
 import { TbCards } from "react-icons/tb";
 import { useRouter, usePathname } from "next/navigation";
@@ -49,7 +48,6 @@ export default function CandidateNavbar() {
   const isActive = (path) => {
     if (path === "prepare") {
       return (
-        pathname.startsWith("/ai-interview") ||
         pathname.startsWith("/prepare-interview") ||
         pathname.startsWith("/quiz/view") ||
         pathname.startsWith("/flashcard") ||
@@ -127,13 +125,6 @@ export default function CandidateNavbar() {
                   </PopoverTrigger>
                   <PopoverContent className="w-56 p-4 border border-blue-500/30 shadow-2xl rounded-2xl backdrop-blur-xl">
                     <div className="flex flex-col gap-2">
-                      <GlassNavLink
-                        text="AI Voice Interview"
-                        icon={<Mic className="w-4 h-4" />}
-                        onClick={() => handleNavigation("/ai-interview")}
-                        active={isActive("/ai-interview")}
-                        customClass="dropdown-link"
-                      />
                       <GlassNavLink
                         text="Roadmap"
                         icon={<MapPin className="w-4 h-4" />}
@@ -243,11 +234,6 @@ export default function CandidateNavbar() {
                 text="Interviews"
                 icon={<Code className="w-4 h-4" />}
                 onClick={() => handleNavigation("/home")}
-              />
-              <MobileNavLink
-                text="AI Voice Interview"
-                icon={<Mic className="w-4 h-4" />}
-                onClick={() => handleNavigation("/ai-interview")}
               />
               <MobileNavLink
                 text="Prepare"

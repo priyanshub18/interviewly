@@ -176,6 +176,23 @@ export default defineSchema({
     .index("by_question", ["questionId"])
     .index("by_interview_and_question", ["interviewId", "questionId"]),
 
+  // Real-time collaborative code state synced via Convex reactive queries
+  interviewCodeSessions: defineTable({
+    streamCallId: v.string(),
+    interviewId: v.optional(v.id("interviews")),
+    activeQuestionId: v.optional(v.string()),
+    language: v.string(),
+    code: v.string(),
+    codeByKey: v.optional(v.record(v.string(), v.string())),
+    updatedByClerkId: v.string(),
+    updatedByName: v.string(),
+    updatedByRole: v.union(v.literal("candidate"), v.literal("interviewer")),
+    clientSessionId: v.string(),
+    updatedAt: v.number(),
+  })
+    .index("by_stream_call_id", ["streamCallId"])
+    .index("by_interview_id", ["interviewId"]),
+
   comments: defineTable({
     interviewId: v.id("interviews"),
     interviewerRef: v.id("users"),

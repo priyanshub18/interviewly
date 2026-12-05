@@ -1,7 +1,8 @@
+"use client";
+
 import { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  PlusCircle,
   Trash2,
   Edit3,
   Save,
@@ -12,38 +13,88 @@ import {
   FileText,
   Tag,
   Send,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 
-export default function InterviewNotesApp() {
-  const [notes, setNotes] = useState([]);
+interface NoteItem {
+  text: string;
+  tag: string;
+  time: string;
+  elapsedTime: string;
+}
+
+const TAGS = ["general", "question", "answer", "highlight", "follow-up"] as const;
+
+const TAG_COLORS: Record<string, string> = {
+  general: "bg-gray-700",
+  question: "bg-blue-900",
+  answer: "bg-green-900",
+  highlight: "bg-amber-900",
+  "follow-up": "bg-purple-900",
+};
+
+const TAG_TEXT_COLORS: Record<string, string> = {
+  general: "text-gray-200",
+  question: "text-blue-200",
+  answer: "text-green-200",
+  highlight: "text-amber-200",
+  "follow-up": "text-purple-200",
+};
+
+export default function InterviewNotesApp({
+  streamCallId,
+}: {
+  streamCallId?: string;
+}) {
+  const storageKey = streamCallId
+    ? `interviewly_interviewer_notes_${streamCallId}`
+    : null;
+
+  const [notes, setNotes] = useState<NoteItem[]>([]);
+  const [notesLoaded, setNotesLoaded] = useState(false);
   const [currentNote, setCurrentNote] = useState("");
-  const [editingIndex, setEditingIndex] = useState(null);
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [editingText, setEditingText] = useState("");
-  const inputRef = useRef(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const [interviewStarted, setInterviewStarted] = useState(false);
   const [elapsedTime, setElapsedTime] = useState(0);
-  const [currentTag, setCurrentTag] = useState("general");
-  const [showSidebar, setShowSidebar] = useState(true);
+  const [currentTag, setCurrentTag] = useState<string>("general");
+  const [showSidebar, setShowSidebar] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
 
-  const tags = ["general", "question", "answer", "highlight", "follow-up"];
-  const tagColors = {
-    general: "bg-gray-700",
-    question: "bg-blue-900",
-    answer: "bg-green-900",
-    highlight: "bg-amber-900",
-    "follow-up": "bg-purple-900",
-  };
+  // Restore saved notes for this interview from localStorage
+  useEffect(() => {
+    if (!storageKey) {
+      setNotesLoaded(true);
+      return;
+    }
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setNotes(parsed);
+        }
+      }
+    } catch {
+      // ignore corrupted local storage
+    } finally {
+      setNotesLoaded(true);
+    }
+  }, [storageKey]);
 
-  const tagTextColors = {
-    general: "text-gray-300",
-    question: "text-blue-300",
-    answer: "text-green-300",
-    highlight: "text-amber-300",
-    "follow-up": "text-purple-300",
-  };
+  // Persist notes locally whenever they change
+  useEffect(() => {
+    if (!storageKey || !notesLoaded) return;
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(notes));
+    } catch {
+      // ignore quota errors
+    }
+  }, [notes, storageKey, notesLoaded]);
 
-  // Main clock that always works
+  // Main clock
   useEffect(() => {
     const interval = setInterval(() => {
       setCurrentTime(new Date());
@@ -51,28 +102,23 @@ export default function InterviewNotesApp() {
     return () => clearInterval(interval);
   }, []);
 
-  // Timer functionality
+  // Interview elapsed timer
   useEffect(() => {
-    let interval;
-    if (interviewStarted) {
-      interval = setInterval(() => {
-        setElapsedTime((prev) => prev + 1);
-      }, 1000);
-    }
+    if (!interviewStarted) return;
+    const interval = setInterval(() => {
+      setElapsedTime((prev) => prev + 1);
+    }, 1000);
     return () => clearInterval(interval);
   }, [interviewStarted]);
 
-  const formatTime = (seconds) => {
+  const formatTime = (seconds: number) => {
     const hrs = Math.floor(seconds / 3600);
     const mins = Math.floor((seconds % 3600) / 60);
     const secs = seconds % 60;
     return `${hrs.toString().padStart(2, "0")}:${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
   };
 
-  const toggleTimer = () => {
-    setInterviewStarted(!interviewStarted);
-  };
-
+  const toggleTimer = () => setInterviewStarted((prev) => !prev);
   const resetTimer = () => {
     setElapsedTime(0);
     setInterviewStarted(false);
@@ -81,77 +127,68 @@ export default function InterviewNotesApp() {
   const addNote = () => {
     if (currentNote.trim() !== "") {
       const timestamp = new Date().toLocaleTimeString();
-      setNotes([
-        ...notes,
+      setNotes((prev) => [
+        ...prev,
         {
-          text: currentNote,
+          text: currentNote.trim(),
           tag: currentTag,
           time: timestamp,
           elapsedTime: formatTime(elapsedTime),
         },
       ]);
       setCurrentNote("");
-      inputRef.current.focus();
+      inputRef.current?.focus();
     }
   };
 
-  const deleteNote = (index) => {
-    const newNotes = [...notes];
-    newNotes.splice(index, 1);
-    setNotes(newNotes);
+  const deleteNote = (index: number) => {
+    setNotes((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const startEdit = (index) => {
+  const startEdit = (index: number) => {
     setEditingIndex(index);
     setEditingText(notes[index].text);
   };
 
   const saveEdit = () => {
-    if (editingText.trim() !== "") {
-      const newNotes = [...notes];
-      newNotes[editingIndex] = {
-        ...newNotes[editingIndex],
-        text: editingText,
-      };
-      setNotes(newNotes);
+    if (editingIndex !== null && editingText.trim() !== "") {
+      setNotes((prev) =>
+        prev.map((item, i) =>
+          i === editingIndex ? { ...item, text: editingText.trim() } : item,
+        ),
+      );
     }
     setEditingIndex(null);
   };
 
-  const cancelEdit = () => {
-    setEditingIndex(null);
+  const cancelEdit = () => setEditingIndex(null);
+
+  const moveNoteUp = (index: number) => {
+    if (index <= 0) return;
+    setNotes((prev) => {
+      const next = [...prev];
+      [next[index], next[index - 1]] = [next[index - 1], next[index]];
+      return next;
+    });
   };
 
-  const moveNoteUp = (index) => {
-    if (index > 0) {
-      const newNotes = [...notes];
-      [newNotes[index], newNotes[index - 1]] = [
-        newNotes[index - 1],
-        newNotes[index],
-      ];
-      setNotes(newNotes);
-    }
+  const moveNoteDown = (index: number) => {
+    setNotes((prev) => {
+      if (index >= prev.length - 1) return prev;
+      const next = [...prev];
+      [next[index], next[index + 1]] = [next[index + 1], next[index]];
+      return next;
+    });
   };
 
-  const moveNoteDown = (index) => {
-    if (index < notes.length - 1) {
-      const newNotes = [...notes];
-      [newNotes[index], newNotes[index + 1]] = [
-        newNotes[index + 1],
-        newNotes[index],
-      ];
-      setNotes(newNotes);
-    }
-  };
-
-  const handleKeyDown = (e) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       addNote();
     }
   };
 
-  const handleEditKeyDown = (e) => {
+  const handleEditKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       saveEdit();
@@ -160,51 +197,48 @@ export default function InterviewNotesApp() {
     }
   };
 
-  const changeNoteTag = (index, newTag) => {
-    const newNotes = [...notes];
-    newNotes[index] = {
-      ...newNotes[index],
-      tag: newTag,
-    };
-    setNotes(newNotes);
+  const changeNoteTag = (index: number, newTag: string) => {
+    setNotes((prev) =>
+      prev.map((item, i) => (i === index ? { ...item, tag: newTag } : item)),
+    );
   };
 
   return (
-    <div className="flex h-full w-full max-h-[66vh] max-w-[66vw] bg-black text-gray-200">
-      {/* Sidebar */}
+    <div className="flex h-full w-full bg-zinc-950 text-gray-200 overflow-hidden">
+      {/* Collapsible Sidebar */}
       <AnimatePresence>
         {showSidebar && (
           <motion.div
-            initial={{ x: -280 }}
-            animate={{ x: 0 }}
-            exit={{ x: -280 }}
-            className="w-64 min-w-64 bg-gray-900 border-r border-gray-800 flex flex-col"
+            initial={{ width: 0, opacity: 0 }}
+            animate={{ width: 224, opacity: 1 }}
+            exit={{ width: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="bg-zinc-900 border-r border-zinc-800 flex flex-col shrink-0 overflow-hidden"
           >
-            <div className="p-4 border-b border-gray-800">
-              <h1 className="text-xl font-bold text-gray-100 flex items-center">
-                <FileText className="mr-2 text-purple-400" size={20} />
-                Interview Notes
-              </h1>
-            </div>
-
-            <div className="p-4 border-b border-gray-800">
-              <h2 className="text-sm font-semibold text-gray-400 mb-2">
-                TIMER
+            <div className="p-3 border-b border-zinc-800">
+              <h2 className="text-xs font-semibold text-gray-400 mb-2 uppercase tracking-wider">
+                Interview Timer
               </h2>
-              <div className="bg-gray-950 rounded-lg p-3 mb-3">
-                <div className="text-2xl font-mono text-purple-300 mb-2">
+              <div className="bg-zinc-950 rounded-lg p-2.5 border border-zinc-800">
+                <div className="text-xl font-mono text-purple-300 mb-2">
                   {formatTime(elapsedTime)}
                 </div>
-                <div className="flex space-x-2">
+                <div className="flex gap-1.5">
                   <button
+                    type="button"
                     onClick={toggleTimer}
-                    className={`flex-1 py-1 px-2 rounded text-xs font-medium ${interviewStarted ? "bg-red-900 hover:bg-red-800 text-red-100" : "bg-green-900 hover:bg-green-800 text-green-100"}`}
+                    className={`flex-1 py-1 px-2 rounded text-xs font-medium ${
+                      interviewStarted
+                        ? "bg-red-900/80 hover:bg-red-800 text-red-100"
+                        : "bg-emerald-900/80 hover:bg-emerald-800 text-emerald-100"
+                    }`}
                   >
                     {interviewStarted ? "PAUSE" : "START"}
                   </button>
                   <button
+                    type="button"
                     onClick={resetTimer}
-                    className="flex-1 py-1 px-2 bg-gray-800 hover:bg-gray-700 rounded text-xs font-medium"
+                    className="flex-1 py-1 px-2 bg-zinc-800 hover:bg-zinc-700 rounded text-xs font-medium"
                   >
                     RESET
                   </button>
@@ -212,94 +246,150 @@ export default function InterviewNotesApp() {
               </div>
             </div>
 
-            <div className="p-4 border-b border-gray-800">
-              <h2 className="text-sm font-semibold text-gray-400 mb-2">TAGS</h2>
+            <div className="p-3 border-b border-zinc-800">
+              <h2 className="text-xs font-semibold text-gray-400 mb-2 uppercase tracking-wider">
+                Note Tag
+              </h2>
               <div className="space-y-1">
-                {tags.map((tag) => (
+                {TAGS.map((tag) => (
                   <button
                     key={tag}
+                    type="button"
                     onClick={() => setCurrentTag(tag)}
-                    className={`w-full text-left px-3 py-2 rounded-md text-sm flex items-center ${currentTag === tag ? `${tagColors[tag]} ${tagTextColors[tag]}` : "hover:bg-gray-800"}`}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-md text-xs flex items-center ${
+                      currentTag === tag
+                        ? `${TAG_COLORS[tag]} ${TAG_TEXT_COLORS[tag]}`
+                        : "hover:bg-zinc-800 text-gray-300"
+                    }`}
                   >
-                    <Tag size={14} className="mr-2" />
+                    <Tag size={12} className="mr-2" />
                     {tag.charAt(0).toUpperCase() + tag.slice(1)}
                   </button>
                 ))}
               </div>
             </div>
 
-            <div className="mt-auto p-4 text-xs text-gray-500">
-              <p>Press Enter to add a new note</p>
-              <p>Use tags to categorize your notes</p>
+            <div className="mt-auto p-3 text-[11px] text-gray-500">
+              <p>Private to interviewers only.</p>
+              <p className="mt-0.5">Auto-saved for this session.</p>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Main content */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Header */}
-        <div className="bg-gray-900 p-4 border-b border-gray-800 flex justify-between items-center">
-          <button
-            onClick={() => setShowSidebar(!showSidebar)}
-            className="p-2 hover:bg-gray-800 rounded-md"
-          >
-            <motion.div animate={{ rotate: showSidebar ? 0 : 180 }}>
-              <ArrowDown size={16} className="transform -rotate-90" />
-            </motion.div>
-          </button>
+      {/* Main Notes Panel */}
+      <div className="flex-1 flex flex-col min-w-0 h-full">
+        {/* Compact Header */}
+        <div className="bg-zinc-900/90 px-3 py-2 border-b border-zinc-800 flex flex-wrap justify-between items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowSidebar((prev) => !prev)}
+              className="p-1.5 hover:bg-zinc-800 rounded-md text-gray-400 hover:text-gray-200"
+              title={showSidebar ? "Hide sidebar" : "Show timer & tags"}
+            >
+              {showSidebar ? (
+                <PanelLeftClose size={15} />
+              ) : (
+                <PanelLeftOpen size={15} />
+              )}
+            </button>
+            <FileText className="text-purple-400" size={16} />
+            <span className="text-sm font-semibold text-gray-100">
+              Interviewer Notes
+            </span>
+            <span className="text-[11px] px-1.5 py-0.5 rounded bg-purple-900/50 text-purple-300 border border-purple-800/60">
+              Private
+            </span>
+          </div>
 
-          <div className="flex items-center space-x-2">
-            <Clock size={16} className="text-purple-400" />
-            <span className="text-sm font-mono text-gray-200">
+          <div className="flex items-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={toggleTimer}
+              className={`px-2 py-1 rounded font-mono text-[11px] flex items-center gap-1.5 border ${
+                interviewStarted
+                  ? "bg-emerald-950/60 border-emerald-800 text-emerald-300"
+                  : "bg-zinc-800 border-zinc-700 text-gray-300 hover:bg-zinc-700"
+              }`}
+              title="Click to start/pause interview timer"
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  interviewStarted ? "bg-emerald-400 animate-pulse" : "bg-gray-500"
+                }`}
+              />
+              {formatTime(elapsedTime)}
+            </button>
+            <span className="hidden sm:inline font-mono text-gray-400">
               {currentTime.toLocaleTimeString()}
             </span>
-            <span className="text-gray-500 text-sm px-2">|</span>
-            <div className="flex items-center text-sm">
-              <div
-                className={`w-2 h-2 rounded-full mr-1 ${interviewStarted ? "bg-green-500 animate-pulse" : "bg-red-500"}`}
-              ></div>
-              {interviewStarted ? "Recording" : "Stopped"}
-            </div>
           </div>
         </div>
 
-        {/* Notes list */}
-        <div className="flex-1 overflow-y-auto p-4 min-h-0">
+        {/* Quick Tag Pills */}
+        <div className="px-3 py-1.5 border-b border-zinc-800/80 bg-zinc-900/40 flex items-center gap-1.5 overflow-x-auto shrink-0">
+          {TAGS.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onClick={() => setCurrentTag(tag)}
+              className={`px-2 py-0.5 rounded text-[11px] font-medium capitalize shrink-0 transition-colors ${
+                currentTag === tag
+                  ? `${TAG_COLORS[tag]} ${TAG_TEXT_COLORS[tag]}`
+                  : "bg-zinc-800/80 text-gray-400 hover:text-gray-200"
+              }`}
+            >
+              {tag}
+            </button>
+          ))}
+        </div>
+
+        {/* Notes List */}
+        <div className="flex-1 overflow-y-auto p-3 min-h-0 space-y-2.5">
           <AnimatePresence>
             {notes.length === 0 ? (
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                className="text-center py-12 text-gray-500 bg-gray-900 rounded-lg border border-gray-800"
+                className="text-center py-8 px-4 text-gray-500 bg-zinc-900/50 rounded-lg border border-dashed border-zinc-800"
               >
-                <Clock className="mx-auto mb-3 text-gray-600" size={30} />
-                <p>No interview notes yet.</p>
-                <p>Start the timer and begin taking notes!</p>
+                <Clock className="mx-auto mb-2 text-gray-600" size={24} />
+                <p className="text-sm font-medium text-gray-400">
+                  No interview notes yet
+                </p>
+                <p className="text-xs text-gray-500 mt-1">
+                  Jot down candidate observations, strengths, or follow-ups
+                  below.
+                </p>
               </motion.div>
             ) : (
               notes.map((note, index) => (
                 <motion.div
-                  key={index}
-                  initial={{ opacity: 0, y: 10 }}
+                  key={`${note.time}-${index}`}
+                  initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, x: 20 }}
-                  transition={{ duration: 0.2 }}
-                  className="mb-3"
+                  exit={{ opacity: 0, x: 16 }}
+                  transition={{ duration: 0.15 }}
                 >
                   {editingIndex === index ? (
-                    <div className="flex flex-col bg-gray-900 rounded-lg border border-gray-700 p-3">
+                    <div className="flex flex-col bg-zinc-900 rounded-lg border border-zinc-700 p-2.5">
                       <div className="flex justify-between text-xs text-gray-500 mb-2">
                         <div className="flex items-center">
                           <Clock size={12} className="mr-1" />
                           {note.time} ({note.elapsedTime})
                         </div>
-                        <div className="flex space-x-1">
-                          {tags.map((tag) => (
+                        <div className="flex gap-1">
+                          {TAGS.map((tag) => (
                             <button
                               key={tag}
+                              type="button"
                               onClick={() => changeNoteTag(index, tag)}
-                              className={`px-2 py-1 rounded text-xs ${note.tag === tag ? `${tagColors[tag]} ${tagTextColors[tag]}` : "bg-gray-800 hover:bg-gray-700"}`}
+                              className={`px-1.5 py-0.5 rounded text-[11px] ${
+                                note.tag === tag
+                                  ? `${TAG_COLORS[tag]} ${TAG_TEXT_COLORS[tag]}`
+                                  : "bg-zinc-800 hover:bg-zinc-700"
+                              }`}
                             >
                               {tag.charAt(0).toUpperCase()}
                             </button>
@@ -311,82 +401,82 @@ export default function InterviewNotesApp() {
                         onChange={(e) => setEditingText(e.target.value)}
                         onKeyDown={handleEditKeyDown}
                         autoFocus
-                        className="flex-grow p-2 bg-gray-800 text-gray-100 focus:outline-none border border-gray-700 rounded mb-2"
-                        rows={3}
+                        className="w-full p-2 bg-zinc-800 text-gray-100 text-sm focus:outline-none border border-zinc-700 rounded mb-2"
+                        rows={2}
                       />
-                      <div className="flex justify-end space-x-2">
-                        <motion.button
-                          whileHover={{ scale: 1.05 }}
-                          whileTap={{ scale: 0.95 }}
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
                           onClick={cancelEdit}
-                          className="px-3 py-1 bg-gray-800 hover:bg-gray-700 rounded text-sm flex items-center"
+                          className="px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 rounded text-xs flex items-center"
                         >
-                          <X size={14} className="mr-1" />
-                          Cancel
-                        </motion.button>
-                        <motion.button
-                          whileHover={{ scale: 1.05 }}
-                          whileTap={{ scale: 0.95 }}
+                          <X size={13} className="mr-1" /> Cancel
+                        </button>
+                        <button
+                          type="button"
                           onClick={saveEdit}
-                          className="px-3 py-1 bg-purple-900 hover:bg-purple-800 rounded text-sm flex items-center"
+                          className="px-2.5 py-1 bg-purple-700 hover:bg-purple-600 rounded text-xs flex items-center text-white"
                         >
-                          <Save size={14} className="mr-1" />
-                          Save
-                        </motion.button>
+                          <Save size={13} className="mr-1" /> Save
+                        </button>
                       </div>
                     </div>
                   ) : (
-                    <div
-                      className={`${tagColors[note.tag]} bg-opacity-20 rounded-lg border border-gray-800 p-3 transition-all hover:border-gray-700`}
-                    >
-                      <div className="flex justify-between text-xs mb-1">
+                    <div className="bg-zinc-900/80 rounded-lg border border-zinc-800 p-2.5 hover:border-zinc-700 transition-colors">
+                      <div className="flex justify-between items-center text-[11px] mb-1">
                         <div className="flex items-center text-gray-500">
-                          <Clock size={12} className="mr-1" />
+                          <Clock size={11} className="mr-1" />
                           {note.time} ({note.elapsedTime})
                         </div>
-                        <div
-                          className={`px-2 py-0.5 rounded ${tagColors[note.tag]} ${tagTextColors[note.tag]} text-xs flex items-center`}
+                        <span
+                          className={`px-2 py-0.5 rounded ${TAG_COLORS[note.tag] ?? "bg-gray-700"} ${TAG_TEXT_COLORS[note.tag] ?? "text-gray-200"} text-[10px] font-medium flex items-center capitalize`}
                         >
-                          <Tag size={10} className="mr-1" />
+                          <Tag size={9} className="mr-1" />
                           {note.tag}
-                        </div>
+                        </span>
                       </div>
-                      <div className="my-2 text-gray-100">{note.text}</div>
-                      <div className="flex justify-end space-x-1">
-                        <motion.button
-                          whileHover={{ scale: 1.1 }}
-                          whileTap={{ scale: 0.9 }}
+                      <p className="text-sm text-gray-100 whitespace-pre-wrap leading-relaxed">
+                        {note.text}
+                      </p>
+                      <div className="flex justify-end gap-1 mt-1.5">
+                        <button
+                          type="button"
                           onClick={() => moveNoteUp(index)}
                           disabled={index === 0}
-                          className={`p-1 rounded-full ${index === 0 ? "text-gray-700" : "text-gray-500 hover:text-gray-300 hover:bg-gray-800"}`}
+                          className={`p-1 rounded ${
+                            index === 0
+                              ? "text-zinc-700"
+                              : "text-gray-500 hover:text-gray-200 hover:bg-zinc-800"
+                          }`}
                         >
-                          <ArrowUp size={14} />
-                        </motion.button>
-                        <motion.button
-                          whileHover={{ scale: 1.1 }}
-                          whileTap={{ scale: 0.9 }}
+                          <ArrowUp size={13} />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => moveNoteDown(index)}
                           disabled={index === notes.length - 1}
-                          className={`p-1 rounded-full ${index === notes.length - 1 ? "text-gray-700" : "text-gray-500 hover:text-gray-300 hover:bg-gray-800"}`}
+                          className={`p-1 rounded ${
+                            index === notes.length - 1
+                              ? "text-zinc-700"
+                              : "text-gray-500 hover:text-gray-200 hover:bg-zinc-800"
+                          }`}
                         >
-                          <ArrowDown size={14} />
-                        </motion.button>
-                        <motion.button
-                          whileHover={{ scale: 1.1 }}
-                          whileTap={{ scale: 0.9 }}
+                          <ArrowDown size={13} />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => startEdit(index)}
-                          className="p-1 text-blue-400 hover:text-blue-300 hover:bg-gray-800 rounded-full"
+                          className="p-1 text-blue-400 hover:text-blue-300 hover:bg-zinc-800 rounded"
                         >
-                          <Edit3 size={14} />
-                        </motion.button>
-                        <motion.button
-                          whileHover={{ scale: 1.1 }}
-                          whileTap={{ scale: 0.9 }}
+                          <Edit3 size={13} />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => deleteNote(index)}
-                          className="p-1 text-red-400 hover:text-red-300 hover:bg-gray-800 rounded-full"
+                          className="p-1 text-red-400 hover:text-red-300 hover:bg-zinc-800 rounded"
                         >
-                          <Trash2 size={14} />
-                        </motion.button>
+                          <Trash2 size={13} />
+                        </button>
                       </div>
                     </div>
                   )}
@@ -396,43 +486,31 @@ export default function InterviewNotesApp() {
           </AnimatePresence>
         </div>
 
-        {/* Input area */}
-        <div className="p-4 border-t border-gray-800 bg-gray-900">
-          <div className="flex">
-            <div className="flex items-center mr-2">
-              <div
-                className={`w-2 h-2 mr-1 rounded-full ${interviewStarted ? "bg-green-500 animate-pulse" : "bg-red-500"}`}
-              ></div>
-              <span className="text-xs text-gray-500">
-                {formatTime(elapsedTime)}
-              </span>
-            </div>
+        {/* Input Area */}
+        <div className="p-2.5 border-t border-zinc-800 bg-zinc-900/90 shrink-0">
+          <div className="flex rounded-lg border border-zinc-700 overflow-hidden bg-zinc-950">
             <div
-              className={`flex-grow flex rounded-lg border ${currentTag ? `border-${tagColors[currentTag].split("-")[1]}-800` : "border-gray-800"} overflow-hidden`}
+              className={`${TAG_COLORS[currentTag] ?? "bg-gray-700"} ${TAG_TEXT_COLORS[currentTag] ?? "text-gray-200"} px-2.5 flex items-center text-[11px] font-semibold uppercase border-r border-zinc-800 shrink-0`}
             >
-              <div
-                className={`${tagColors[currentTag]} ${tagTextColors[currentTag]} px-2 flex items-center text-xs border-r border-gray-800`}
-              >
-                {currentTag.toUpperCase()}
-              </div>
-              <textarea
-                ref={inputRef}
-                value={currentNote}
-                onChange={(e) => setCurrentNote(e.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder="Type your interview note here..."
-                className="flex-grow p-3 focus:outline-none bg-gray-950 text-gray-100"
-                rows={1}
-              />
-              <motion.button
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={addNote}
-                className="px-4 bg-purple-900 hover:bg-purple-800 text-white flex items-center"
-              >
-                <Send size={16} />
-              </motion.button>
+              {currentTag}
             </div>
+            <textarea
+              ref={inputRef}
+              value={currentNote}
+              onChange={(e) => setCurrentNote(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="Write a private interview note... (Enter to save)"
+              className="flex-1 p-2.5 text-sm focus:outline-none bg-transparent text-gray-100 resize-none"
+              rows={1}
+            />
+            <button
+              type="button"
+              onClick={addNote}
+              className="px-3.5 bg-purple-700 hover:bg-purple-600 text-white flex items-center transition-colors shrink-0"
+              title="Add note"
+            >
+              <Send size={15} />
+            </button>
           </div>
         </div>
       </div>
