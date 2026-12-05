@@ -23,6 +23,7 @@ import {
   CalendarIcon,
   CheckCircle2Icon,
   ClockIcon,
+  Code2,
   XCircleIcon,
   PlusCircleIcon,
 } from "lucide-react";
@@ -370,6 +371,12 @@ function DashboardPage() {
                               </Button>
                             </Link>
                           </div>
+                          <Link href={`/dashboard/review/${interview.streamCallId}`} className="w-full">
+                            <Button variant="outline" className="w-full border-blue-200 dark:border-blue-800">
+                              <Code2 className="h-4 w-4 mr-2 text-blue-500" />
+                              View Code &amp; Notes
+                            </Button>
+                          </Link>
                           <CommentDialog interviewId={interview._id} />
                         </CardFooter>
                       </Card>
@@ -436,6 +443,12 @@ function DashboardPage() {
                               <Button variant="destructive" className="w-full" onClick={() => handleStatusUpdate(interview._id, "failed")}> <XCircleIcon className="h-4 w-4 mr-2" /> Fail </Button>
                             </motion.div>
                           </motion.div>
+                          <Link href={`/dashboard/review/${interview.streamCallId}`} className="w-full">
+                            <Button variant="outline" className="w-full border-blue-200 dark:border-blue-800">
+                              <Code2 className="h-4 w-4 mr-2 text-blue-500" />
+                              View Code &amp; Notes
+                            </Button>
+                          </Link>
                           <CommentDialog interviewId={interview._id} />
                         </CardFooter>
                       </Card>
@@ -496,7 +509,13 @@ function DashboardPage() {
                             </div>
                           </CardContent>
                           <CardFooter className="p-4 pt-4 flex flex-col gap-3">
-                            <CommentDialog interviewId={interview._id} />
+                            <Link href={`/dashboard/review/${interview.streamCallId}`} className="w-full">
+                            <Button variant="outline" className="w-full border-blue-200 dark:border-blue-800">
+                              <Code2 className="h-4 w-4 mr-2 text-blue-500" />
+                              View Code &amp; Notes
+                            </Button>
+                          </Link>
+                          <CommentDialog interviewId={interview._id} />
                           </CardFooter>
                         </Card>
                       </motion.div>
@@ -557,7 +576,13 @@ function DashboardPage() {
                             </div>
                           </CardContent>
                           <CardFooter className="p-4 pt-4 flex flex-col gap-3">
-                            <CommentDialog interviewId={interview._id} />
+                            <Link href={`/dashboard/review/${interview.streamCallId}`} className="w-full">
+                            <Button variant="outline" className="w-full border-blue-200 dark:border-blue-800">
+                              <Code2 className="h-4 w-4 mr-2 text-blue-500" />
+                              View Code &amp; Notes
+                            </Button>
+                          </Link>
+                          <CommentDialog interviewId={interview._id} />
                           </CardFooter>
                         </Card>
                       </motion.div>

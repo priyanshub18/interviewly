@@ -14,6 +14,7 @@ function EndCallButton() {
   const updateInterviewStatus = useMutation(
     api.interviews.updateInterviewStatus,
   );
+  const saveInterviewNotes = useMutation(api.interviewNotes.saveInterviewNotes);
 
   const interview = useQuery(api.interviews.getInterviewByStreamCallId, {
     streamCallId: call?.id || "",
@@ -27,6 +28,25 @@ function EndCallButton() {
 
   const endCall = async () => {
     try {
+      // Flush any locally saved interviewer notes to Convex before leaving
+      try {
+        const raw = localStorage.getItem(
+          `interviewly_interviewer_notes_${call.id}`,
+        );
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            await saveInterviewNotes({
+              streamCallId: call.id,
+              notes: parsed,
+              elapsedTime: 0,
+            });
+          }
+        }
+      } catch (noteErr) {
+        console.warn("Could not flush local notes on call end:", noteErr);
+      }
+
       await call.endCall();
 
       await updateInterviewStatus({
@@ -34,10 +54,9 @@ function EndCallButton() {
         status: "completed",
       });
 
-      router.push("/dashboard");
-      toast.success("Meeting ended for everyone");
+      toast.success("Meeting ended — opening Code & Notes review");
+      router.push(`/dashboard/review/${call.id}`);
     } catch (error) {
-      //console.log(error);
       toast.error("Failed to end meeting");
     }
   };

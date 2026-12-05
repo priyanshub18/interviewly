@@ -21,6 +21,7 @@ import type * as companies from "../companies.js";
 import type * as crons from "../crons.js";
 import type * as flashcards from "../flashcards.js";
 import type * as http from "../http.js";
+import type * as interviewNotes from "../interviewNotes.js";
 import type * as interviews from "../interviews.js";
 import type * as jobs from "../jobs.js";
 import type * as lib_db from "../lib/db.js";
@@ -48,6 +49,7 @@ declare const fullApi: ApiFromModules<{
   crons: typeof crons;
   flashcards: typeof flashcards;
   http: typeof http;
+  interviewNotes: typeof interviewNotes;
   interviews: typeof interviews;
   jobs: typeof jobs;
   "lib/db": typeof lib_db;

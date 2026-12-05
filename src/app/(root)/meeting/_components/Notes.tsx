@@ -1,7 +1,10 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useCallback, useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { useMutation, useQuery } from "convex/react";
+import { api } from "../../../../../convex/_generated/api";
+import toast from "react-hot-toast";
 import {
   Trash2,
   Edit3,
@@ -15,9 +18,11 @@ import {
   Send,
   PanelLeftClose,
   PanelLeftOpen,
+  CheckCircle2,
+  Loader2,
 } from "lucide-react";
 
-interface NoteItem {
+export interface NoteItem {
   text: string;
   tag: string;
   time: string;
@@ -52,7 +57,7 @@ export default function InterviewNotesApp({
     : null;
 
   const [notes, setNotes] = useState<NoteItem[]>([]);
-  const [notesLoaded, setNotesLoaded] = useState(false);
+  const [notesHydrated, setNotesHydrated] = useState(false);
   const [currentNote, setCurrentNote] = useState("");
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [editingText, setEditingText] = useState("");
@@ -62,37 +67,117 @@ export default function InterviewNotesApp({
   const [currentTag, setCurrentTag] = useState<string>("general");
   const [showSidebar, setShowSidebar] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">(
+    "idle",
+  );
 
-  // Restore saved notes for this interview from localStorage
+  const remoteNotesDoc = useQuery(
+    api.interviewNotes.getNotesByStreamCallId,
+    streamCallId ? { streamCallId } : "skip",
+  );
+  const saveInterviewNotesMutation = useMutation(
+    api.interviewNotes.saveInterviewNotes,
+  );
+
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSavedJsonRef = useRef<string>("");
+  const elapsedRef = useRef<number>(0);
+  elapsedRef.current = elapsedTime;
+
+  // Hydrate once from Convex (preferring DB) with localStorage fallback
   useEffect(() => {
-    if (!storageKey) {
-      setNotesLoaded(true);
-      return;
-    }
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          setNotes(parsed);
+    if (notesHydrated) return;
+    if (streamCallId && remoteNotesDoc === undefined) return;
+
+    let initialNotes: NoteItem[] = [];
+    let initialElapsed = 0;
+
+    if (remoteNotesDoc && Array.isArray(remoteNotesDoc.notes)) {
+      initialNotes = remoteNotesDoc.notes;
+      initialElapsed = remoteNotesDoc.elapsedTime || 0;
+      lastSavedJsonRef.current = JSON.stringify(initialNotes);
+      setSaveState("saved");
+    } else if (storageKey) {
+      try {
+        const saved = localStorage.getItem(storageKey);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) {
+            initialNotes = parsed;
+          }
         }
+      } catch {
+        // ignore corrupted local storage
       }
-    } catch {
-      // ignore corrupted local storage
-    } finally {
-      setNotesLoaded(true);
     }
-  }, [storageKey]);
 
-  // Persist notes locally whenever they change
+    setNotes(initialNotes);
+    if (initialElapsed > 0) setElapsedTime(initialElapsed);
+    setNotesHydrated(true);
+  }, [notesHydrated, streamCallId, remoteNotesDoc, storageKey]);
+
+  // Persist notes to localStorage on every change
   useEffect(() => {
-    if (!storageKey || !notesLoaded) return;
+    if (!storageKey || !notesHydrated) return;
     try {
       localStorage.setItem(storageKey, JSON.stringify(notes));
     } catch {
       // ignore quota errors
     }
-  }, [notes, storageKey, notesLoaded]);
+  }, [notes, storageKey, notesHydrated]);
+
+  const persistNotesToDb = useCallback(
+    async (notesToSave: NoteItem[], showToast = false) => {
+      if (!streamCallId) return;
+      const serialized = JSON.stringify(notesToSave);
+      if (!showToast && serialized === lastSavedJsonRef.current) {
+        return;
+      }
+
+      setSaveState("saving");
+      try {
+        await saveInterviewNotesMutation({
+          streamCallId,
+          notes: notesToSave,
+          elapsedTime: elapsedRef.current,
+        });
+        lastSavedJsonRef.current = serialized;
+        setSaveState("saved");
+        if (showToast) {
+          toast.success("Interviewer notes saved!");
+        }
+      } catch (err) {
+        console.error("[Notes] Failed to save notes to Convex:", err);
+        setSaveState("idle");
+        if (showToast) {
+          toast.error("Failed to save notes to cloud");
+        }
+      }
+    },
+    [streamCallId, saveInterviewNotesMutation],
+  );
+
+  // Debounced auto-save when committed notes change (zero writes while typing draft)
+  useEffect(() => {
+    if (!notesHydrated || !streamCallId) return;
+    const serialized = JSON.stringify(notes);
+    if (serialized === lastSavedJsonRef.current) return;
+
+    setSaveState("idle");
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+    }
+
+    autoSaveTimerRef.current = setTimeout(() => {
+      void persistNotesToDb(notes, false);
+    }, 1000);
+
+    return () => {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+      }
+    };
+  }, [notes, notesHydrated, streamCallId, persistNotesToDb]);
 
   // Main clock
   useEffect(() => {
@@ -271,7 +356,7 @@ export default function InterviewNotesApp({
 
             <div className="mt-auto p-3 text-[11px] text-gray-500">
               <p>Private to interviewers only.</p>
-              <p className="mt-0.5">Auto-saved for this session.</p>
+              <p className="mt-0.5">Saved to database for post-interview review.</p>
             </div>
           </motion.div>
         )}
@@ -304,6 +389,34 @@ export default function InterviewNotesApp({
           </div>
 
           <div className="flex items-center gap-2 text-xs">
+            {streamCallId && (
+              <button
+                type="button"
+                onClick={() => void persistNotesToDb(notes, true)}
+                disabled={saveState === "saving"}
+                className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 border transition-colors ${
+                  saveState === "saved"
+                    ? "bg-emerald-950/60 border-emerald-800 text-emerald-300"
+                    : "bg-purple-900/60 hover:bg-purple-800 border-purple-700 text-purple-100"
+                }`}
+                title="Save interviewer notes to database"
+              >
+                {saveState === "saving" ? (
+                  <>
+                    <Loader2 size={11} className="animate-spin" /> Saving...
+                  </>
+                ) : saveState === "saved" ? (
+                  <>
+                    <CheckCircle2 size={11} /> Saved
+                  </>
+                ) : (
+                  <>
+                    <Save size={11} /> Save Notes
+                  </>
+                )}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={toggleTimer}
@@ -360,7 +473,7 @@ export default function InterviewNotesApp({
                 </p>
                 <p className="text-xs text-gray-500 mt-1">
                   Jot down candidate observations, strengths, or follow-ups
-                  below.
+                  below. They save automatically for post-interview review.
                 </p>
               </motion.div>
             ) : (

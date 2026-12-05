@@ -193,6 +193,26 @@ export default defineSchema({
     .index("by_stream_call_id", ["streamCallId"])
     .index("by_interview_id", ["interviewId"]),
 
+  // Private interviewer notes persisted per interview call
+  interviewNotes: defineTable({
+    streamCallId: v.string(),
+    interviewId: v.optional(v.id("interviews")),
+    interviewerRef: v.id("users"),
+    interviewerName: v.string(),
+    notes: v.array(
+      v.object({
+        text: v.string(),
+        tag: v.string(),
+        time: v.string(),
+        elapsedTime: v.string(),
+      }),
+    ),
+    elapsedTime: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_stream_call_id", ["streamCallId"])
+    .index("by_interview_id", ["interviewId"]),
+
   comments: defineTable({
     interviewId: v.id("interviews"),
     interviewerRef: v.id("users"),
