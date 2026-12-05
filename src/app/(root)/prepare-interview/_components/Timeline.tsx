@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -38,6 +39,7 @@ import {
   Zap,
   Building2,
   Trash2,
+  FileText,
 } from "lucide-react";
 
 interface StepConfig {
@@ -77,6 +79,8 @@ interface TimelineProps {
   prepDays: number;
   setPrepDays: (val: number) => void;
   setHoursPerDay: (val: number) => void;
+  customPrompt: string;
+  setCustomPrompt: (val: string) => void;
 }
 
 const ROLE_PRESETS: Array<{
@@ -287,6 +291,8 @@ export const Timeline: React.FC<TimelineProps> = ({
   prepDays,
   setPrepDays,
   setHoursPerDay,
+  customPrompt,
+  setCustomPrompt,
 }) => {
   const matchedPreset = ROLE_PRESETS.find((preset) =>
     jobTitle.toLowerCase().includes(preset.title.split(" ")[0].toLowerCase()),
@@ -1040,6 +1046,83 @@ export const Timeline: React.FC<TimelineProps> = ({
                         }}
                         className="bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-700"
                       />
+                    </div>
+                  </div>
+
+                  {/* Detailed Custom Prompt (In-Depth Instructions) */}
+                  <div className="space-y-3 p-4 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label
+                        htmlFor="custom-prompt"
+                        className="text-gray-800 dark:text-gray-200 font-semibold flex items-center gap-2"
+                      >
+                        <FileText size={15} className="text-blue-500" />
+                        Detailed Prompt &amp; Interview Context
+                        <span className="text-xs font-normal text-gray-400">
+                          (optional, recommended for in-depth plans)
+                        </span>
+                      </Label>
+                      <span className="text-[11px] text-gray-400">
+                        {customPrompt.length}/4000
+                      </span>
+                    </div>
+
+                    <Textarea
+                      id="custom-prompt"
+                      rows={5}
+                      maxLength={4000}
+                      value={customPrompt}
+                      onChange={(e) => setCustomPrompt(e.target.value)}
+                      placeholder="Write a detailed prompt or paste the job description... e.g. 'I have 3 rounds: Round 1 DSA (graphs, DP, sliding window), Round 2 React/TypeScript machine coding, Round 3 System Design (caching, queues). I struggle with DP and concurrency—give me specific problem patterns and hands-on daily exercises.'"
+                      className="bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-700 text-sm leading-relaxed"
+                    />
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                        Prompt starters:
+                      </span>
+                      {[
+                        {
+                          label: "DSA + Timed Mocks",
+                          text: "Focus heavily on LeetCode Medium/Hard patterns (Sliding Window, Trees, Graphs, Dynamic Programming). Include 2-3 specific problem types each day plus timed mock sessions on the final days.",
+                        },
+                        {
+                          label: "System Design Deep Dive",
+                          text: "Go deep on distributed system design (load balancing, caching, sharding, message queues, consistency tradeoffs) and walk through concrete case studies like Rate Limiter, URL Shortener, and Chat System.",
+                        },
+                        {
+                          label: "Machine Coding + UI",
+                          text: "Focus on practical machine coding rounds (building reusable components, state management, debouncing, performance optimization, accessibility) with real coding exercises every day.",
+                        },
+                        {
+                          label: "Full-Loop (Tech + Behavioral)",
+                          text: "Balance coding fundamentals, architecture discussions, and STAR behavioral stories (leadership, conflict resolution, project deep dives) leading up to a full mock interview loop.",
+                        },
+                      ].map((starter) => (
+                        <button
+                          key={starter.label}
+                          type="button"
+                          onClick={() =>
+                            setCustomPrompt(
+                              customPrompt.trim()
+                                ? `${customPrompt.trim()}\n${starter.text}`
+                                : starter.text,
+                            )
+                          }
+                          className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-white dark:bg-gray-900 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
+                        >
+                          + {starter.label}
+                        </button>
+                      ))}
+                      {customPrompt.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setCustomPrompt("")}
+                          className="ml-auto text-[11px] text-gray-400 hover:text-red-500 transition-colors"
+                        >
+                          Clear prompt
+                        </button>
+                      )}
                     </div>
                   </div>
 

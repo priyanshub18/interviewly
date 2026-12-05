@@ -162,12 +162,16 @@ export function buildStudyPlanPrompt(input: GenerateStudyPlanInput) {
   const interviewDate = new Date(
     Date.now() + input.number_of_days * 24 * 60 * 60 * 1000,
   );
+  const customPromptBlock = input.custom_prompt?.trim()
+    ? `\nDETAILED CANDIDATE PROMPT / CUSTOM INSTRUCTIONS (HIGH PRIORITY — FOLLOW CLOSELY):\n"""\n${input.custom_prompt.trim()}\n"""\n`
+    : "";
 
   return {
-    systemInstruction: `You are a senior technical interview coach designing realistic, high-ROI day-by-day preparation schedules.
-Prioritize closing the candidate's skill gaps first while scheduling targeted revision and mock practice near the interview date.
+    systemInstruction: `You are a senior Staff-level technical interview coach designing deeply practical, high-ROI day-by-day preparation schedules.
+Prioritize closing the candidate's skill gaps and honoring every specific goal, round breakdown, or job description detail in the candidate's custom prompt.
+Go beyond vague 2-word topic titles: specify concrete sub-topics, problem patterns, architecture concepts, and actionable practice tasks in each topic's "notes" field.
 Always return strictly valid JSON matching the requested schema.`,
-    prompt: `Build a personalized ${input.number_of_days}-day interview preparation plan.
+    prompt: `Build an in-depth, personalized ${input.number_of_days}-day interview preparation plan.
 
 CANDIDATE PROFILE:
 - Target Role: ${input.job_title}${levelText}
@@ -175,13 +179,14 @@ CANDIDATE PROFILE:
 - Preparation Window: ${input.number_of_days} days (${startDate.toDateString()} to ${interviewDate.toDateString()})
 - Daily Study Budget: ${input.hours_per_day} hours/day
 - Current Skills: ${input.my_current_skills.join(", ")}
-- Required Job Skills: ${input.required_job_skills.join(", ")}
+- Required Job Skills: ${input.required_job_skills.join(", ")}${customPromptBlock}
 
 REQUIREMENTS:
 1. "study_plan" must contain exactly ${input.number_of_days} entries numbered day 1 through ${input.number_of_days}.
 2. For each day, the sum of "hours_allocated" across "topics" should equal ${input.hours_per_day}.
-3. Set "focus_area" to "learning" for new/gap skills and "revision" for reinforcing existing skills or mock interviews.
-4. Include practical, actionable topic names and helpful optional "notes".
+3. Set "focus_area" to "learning" for new/gap skills, "practice" for hands-on coding/mock interviews, and "revision" for reinforcing existing skills.
+4. Make every topic concrete and in-depth (include specific concepts, patterns, or exercises in each topic's "notes" field, plus a clear daily strategy in the day's "notes").
+5. If DETAILED CANDIDATE PROMPT instructions are provided above, tailor the entire schedule, depth, rounds, and exercises specifically around them.
 
 Return ONLY a JSON object with this exact shape:
 {
@@ -194,12 +199,13 @@ Return ONLY a JSON object with this exact shape:
       "day": 1,
       "topics": [
         {
-          "topic": "Specific topic name",
+          "topic": "Specific actionable topic name",
           "hours_allocated": 2,
-          "focus_area": "learning"
+          "focus_area": "learning",
+          "notes": "Concrete sub-topics, specific problem patterns, or hands-on practice tasks"
         }
       ],
-      "notes": "Optional daily tip"
+      "notes": "Daily goal and focus strategy"
     }
   ]
 }`,

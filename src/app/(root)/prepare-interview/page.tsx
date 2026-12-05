@@ -125,6 +125,7 @@ export default function InterviewPrepApp() {
   const [requiredSkills, setRequiredSkills] = useState<string[]>([]);
   const [prepDays, setPrepDays] = useState(7);
   const [hoursPerDay, setHoursPerDay] = useState(2);
+  const [customPrompt, setCustomPrompt] = useState("");
   const [newSkill, setNewSkill] = useState("");
   const [newRequiredSkill, setNewRequiredSkill] = useState("");
 
@@ -237,6 +238,7 @@ export default function InterviewPrepApp() {
     setRequiredSkills([]);
     setPrepDays(7);
     setHoursPerDay(2);
+    setCustomPrompt("");
     setNewSkill("");
     setNewRequiredSkill("");
     setStudyPlan([]);
@@ -609,6 +611,7 @@ export default function InterviewPrepApp() {
           hours_per_day: safeHours,
           my_current_skills: userSkills,
           required_job_skills: requiredSkills,
+          custom_prompt: customPrompt.trim(),
         }),
       });
 
@@ -1059,6 +1062,8 @@ export default function InterviewPrepApp() {
                 prepDays={prepDays}
                 setPrepDays={setPrepDays}
                 setHoursPerDay={setHoursPerDay}
+                customPrompt={customPrompt}
+                setCustomPrompt={setCustomPrompt}
               />
             </motion.div>
           )}

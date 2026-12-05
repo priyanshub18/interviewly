@@ -146,6 +146,7 @@ export const generateStudyPlanInputSchema = z.object({
   hours_per_day: z.coerce.number().min(0.5).max(16),
   my_current_skills: skillsListSchema,
   required_job_skills: skillsListSchema,
+  custom_prompt: z.string().trim().max(4_000).optional().default(""),
 });
 
 export const studyPlanOutputSchema = z.object({

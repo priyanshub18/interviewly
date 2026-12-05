@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef } from "react";
 import { motion } from "framer-motion";
 import {
   Calendar,
@@ -11,12 +11,12 @@ import {
   Clock,
   Save,
   Loader2,
-  ListChecks,
-  GitCommitHorizontal,
   Trophy,
+  Sparkles,
+  ChevronLeft,
+  ChevronRight,
   CheckCheck,
   RotateCcw,
-  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,15 +38,25 @@ interface PreparedPlanProps {
   canSaveToCloud: boolean;
 }
 
-function getFocusBadgeStyle(focusArea: string) {
+const container = {
+  hidden: { opacity: 0 },
+  show: {
+    opacity: 1,
+    transition: {
+      staggerChildren: 0.05,
+    },
+  },
+};
+
+function getFocusBadgeClass(focusArea: string) {
   const normalized = (focusArea || "").toLowerCase();
   if (normalized.includes("revision") || normalized.includes("review")) {
-    return "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800";
+    return "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300";
   }
   if (normalized.includes("practice") || normalized.includes("mock")) {
-    return "bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300 border-purple-200 dark:border-purple-800";
+    return "bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300";
   }
-  return "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 border-blue-200 dark:border-blue-800";
+  return "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300";
 }
 
 const PreparedPlan: React.FC<PreparedPlanProps> = ({
@@ -59,511 +69,485 @@ const PreparedPlan: React.FC<PreparedPlanProps> = ({
   hasUnsavedProgress,
   canSaveToCloud,
 }) => {
-  const [viewMode, setViewMode] = useState<"cards" | "timeline">("cards");
-  const [filter, setFilter] = useState<"all" | "remaining" | "completed">(
-    "all",
-  );
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const stats = useMemo(
     () => computePlanProgress(studyPlan, completedTopics),
     [studyPlan, completedTopics],
   );
 
-  const filteredDays = useMemo(() => {
-    if (filter === "all") return studyPlan;
+  const scrollTimeline = (direction: "left" | "right") => {
+    if (!scrollContainerRef.current) return;
+    scrollContainerRef.current.scrollBy({
+      left: direction === "left" ? -360 : 360,
+      behavior: "smooth",
+    });
+  };
 
-    return studyPlan
-      .map((day) => {
-        const topicsWithIdx = (day.topics || []).map((topic, idx) => ({
-          topic,
-          idx,
-          done: completedTopics.has(getTopicKey(day.day, idx)),
-        }));
-        const matching = topicsWithIdx.filter((item) =>
-          filter === "completed" ? item.done : !item.done,
-        );
-        return { day, matching };
-      })
-      .filter((entry) => entry.matching.length > 0)
-      .map((entry) => entry.day);
-  }, [studyPlan, completedTopics, filter]);
+  const renderDayCard = (day: StudyPlanDay, index: number) => {
+    const topics = day.topics || [];
+    const dayCompletedCount = topics.filter((_, tIdx) =>
+      completedTopics.has(getTopicKey(day.day, tIdx)),
+    ).length;
+    const isDayComplete =
+      topics.length > 0 && dayCompletedCount === topics.length;
+    const dayPercent =
+      topics.length > 0
+        ? Math.round((dayCompletedCount / topics.length) * 100)
+        : 0;
+    const dayHours =
+      Math.round(
+        topics.reduce((sum, t) => sum + (Number(t.hours_allocated) || 0), 0) *
+          10,
+      ) / 10;
+
+    return (
+      <motion.div
+        className={`relative w-full p-4 rounded-xl shadow-lg bg-gradient-to-br overflow-hidden border transition-colors ${
+          isDayComplete
+            ? "from-emerald-50 to-white dark:from-emerald-950/40 dark:to-gray-900 border-emerald-400/70 dark:border-emerald-700/60"
+            : "from-white to-blue-50 dark:from-gray-800 dark:to-gray-900 border-blue-200 dark:border-blue-800/40"
+        }`}
+        initial={{ opacity: 0, scale: 0.94 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ delay: Math.min(index * 0.08, 0.5), duration: 0.4 }}
+        whileHover={{
+          scale: 1.02,
+          boxShadow: isDayComplete
+            ? "0 10px 25px -5px rgba(16, 185, 129, 0.3)"
+            : "0 10px 25px -5px rgba(59, 130, 246, 0.35)",
+        }}
+      >
+        {/* Card Header */}
+        <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-blue-100 dark:border-blue-800/50">
+          <div className="flex items-center gap-2">
+            <div
+              className={`p-1.5 rounded-lg ${
+                isDayComplete
+                  ? "bg-emerald-100 dark:bg-emerald-900/50"
+                  : "bg-blue-100 dark:bg-blue-900/50"
+              }`}
+            >
+              <Calendar
+                size={15}
+                className={
+                  isDayComplete
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-blue-600 dark:text-blue-400"
+                }
+              />
+            </div>
+            <div>
+              <h3
+                className={`text-base font-bold bg-clip-text text-transparent ${
+                  isDayComplete
+                    ? "bg-gradient-to-r from-emerald-600 to-teal-500 dark:from-emerald-400 dark:to-teal-300"
+                    : "bg-gradient-to-r from-blue-600 to-blue-400 dark:from-blue-400 dark:to-blue-300"
+                }`}
+              >
+                Day {day.day}
+              </h3>
+              <span className="text-[11px] text-gray-500 dark:text-gray-400 inline-flex items-center gap-1">
+                <Clock size={10} /> {dayHours}h · {dayCompletedCount}/
+                {topics.length} done
+              </span>
+            </div>
+          </div>
+
+          {topics.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onToggleDay(day, !isDayComplete)}
+              className={`px-2 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 transition-colors border ${
+                isDayComplete
+                  ? "bg-white/80 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:text-gray-900"
+                  : "bg-blue-100/80 dark:bg-blue-900/40 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-200/70"
+              }`}
+              title={isDayComplete ? "Reset day progress" : "Mark all topics done"}
+            >
+              {isDayComplete ? (
+                <>
+                  <RotateCcw size={11} /> Reset
+                </>
+              ) : (
+                <>
+                  <CheckCheck size={12} /> Done
+                </>
+              )}
+            </button>
+          )}
+        </div>
+
+        {/* Interactive Topics Checklist */}
+        <div className="mb-3">
+          <div className="flex items-center gap-1.5 mb-2">
+            <BookOpen
+              size={14}
+              className="text-blue-500 dark:text-blue-400 shrink-0"
+            />
+            <h4 className="font-semibold text-gray-800 dark:text-gray-200 text-xs uppercase tracking-wide">
+              Topics
+            </h4>
+          </div>
+
+          <ul className="space-y-1.5 text-xs">
+            {topics.length > 0 ? (
+              topics.map((topic, tIdx) => {
+                const isDone = completedTopics.has(getTopicKey(day.day, tIdx));
+                return (
+                  <li key={tIdx}>
+                    <button
+                      type="button"
+                      onClick={() => onToggleTopic(day.day, tIdx)}
+                      className={`w-full text-left p-2 rounded-lg border transition-all flex items-start gap-2 ${
+                        isDone
+                          ? "bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200/80 dark:border-emerald-800/50"
+                          : "bg-white/80 dark:bg-gray-900/60 border-blue-100 dark:border-gray-700/80 hover:border-blue-400 dark:hover:border-blue-600"
+                      }`}
+                    >
+                      <span className="mt-0.5 shrink-0">
+                        {isDone ? (
+                          <CheckCircle2
+                            size={15}
+                            className="text-emerald-500"
+                          />
+                        ) : (
+                          <Circle
+                            size={15}
+                            className="text-blue-400/70 dark:text-gray-500"
+                          />
+                        )}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <div
+                          className={`font-medium leading-snug ${
+                            isDone
+                              ? "line-through text-gray-400 dark:text-gray-500"
+                              : "text-gray-800 dark:text-gray-100"
+                          }`}
+                        >
+                          {topic.topic || "Unnamed Topic"}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold capitalize ${getFocusBadgeClass(
+                              topic.focus_area,
+                            )}`}
+                          >
+                            {topic.focus_area}
+                          </span>
+                          <span className="text-[10px] text-gray-500 dark:text-gray-400">
+                            {topic.hours_allocated}h
+                          </span>
+                        </div>
+                        {topic.notes && (
+                          <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
+                            {topic.notes}
+                          </p>
+                        )}
+                      </div>
+                    </button>
+                  </li>
+                );
+              })
+            ) : (
+              <li className="flex items-center text-yellow-600 dark:text-yellow-400">
+                <div className="w-1.5 h-1.5 rounded-full bg-yellow-500 mr-1.5" />
+                No topics assigned
+              </li>
+            )}
+          </ul>
+        </div>
+
+        {/* Day Notes */}
+        {day.notes && (
+          <div className="flex items-start p-2 rounded-lg bg-blue-50/90 dark:bg-blue-900/25 text-gray-700 dark:text-gray-300 text-[11px] leading-relaxed mb-3">
+            <AlertCircle
+              size={13}
+              className="text-blue-500 dark:text-blue-400 mt-0.5 mr-1.5 shrink-0"
+            />
+            <p>{day.notes}</p>
+          </div>
+        )}
+
+        {/* Real Day Progress Bar */}
+        <div className="pt-2 border-t border-blue-100 dark:border-blue-800/50">
+          <div className="flex justify-between items-center text-[11px] text-gray-500 dark:text-gray-400">
+            <span>Day Progress</span>
+            <span
+              className={`font-bold ${
+                isDayComplete
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : "text-blue-600 dark:text-blue-400"
+              }`}
+            >
+              {dayPercent}%
+            </span>
+          </div>
+          <div className="mt-1 h-1.5 w-full bg-blue-100 dark:bg-blue-900/30 rounded-full overflow-hidden">
+            <motion.div
+              className={`h-full rounded-full relative ${
+                isDayComplete
+                  ? "bg-gradient-to-r from-emerald-400 to-emerald-600"
+                  : "bg-gradient-to-r from-blue-400 to-blue-600 dark:from-blue-500 dark:to-blue-300"
+              }`}
+              initial={{ width: 0 }}
+              animate={{ width: `${dayPercent}%` }}
+              transition={{ duration: 0.4 }}
+            />
+          </div>
+        </div>
+      </motion.div>
+    );
+  };
 
   return (
-    <div className="p-5 sm:p-6 lg:p-8 space-y-6 bg-white dark:bg-gray-900">
-      {/* Progress Dashboard Banner */}
-      <div className="rounded-2xl bg-gradient-to-br from-blue-50 via-indigo-50/70 to-white dark:from-blue-950/40 dark:via-indigo-950/30 dark:to-gray-900 border border-blue-200/80 dark:border-blue-800/50 p-5 sm:p-6 shadow-sm">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              {stats.percentage === 100 ? (
-                <Trophy className="h-5 w-5 text-amber-500" />
-              ) : (
-                <Sparkles className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-              )}
-              <h3 className="text-lg font-bold text-gray-900 dark:text-white">
-                {stats.percentage === 100
-                  ? "Study Plan Complete! You're interview-ready."
-                  : "Your Preparation Progress"}
-              </h3>
-            </div>
-            <p className="text-sm text-gray-600 dark:text-gray-400">
-              Click any topic to mark it complete. Your progress saves directly
-              to your account.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {canSaveToCloud && (
-              <Button
-                type="button"
-                onClick={onSaveProgress}
-                disabled={isSavingProgress}
-                variant={hasUnsavedProgress ? "default" : "outline"}
-                className={
-                  hasUnsavedProgress
-                    ? "bg-blue-600 hover:bg-blue-700 text-white"
-                    : "border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300"
-                }
-              >
-                {isSavingProgress ? (
-                  <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Saving Progress...
-                  </>
-                ) : hasUnsavedProgress ? (
-                  <>
-                    <Save className="h-4 w-4 mr-2" />
-                    Save Progress
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="h-4 w-4 mr-2" />
-                    Progress Saved
-                  </>
-                )}
-              </Button>
+    <div className="flex flex-col rounded-xl bg-gray-50 dark:bg-gray-950 transition-colors duration-200 overflow-hidden">
+      {/* Compact Overall Progress & Save Header Bar */}
+      <div className="px-5 py-4 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-4 flex-1">
+          <div className="flex items-center gap-2">
+            {stats.percentage === 100 ? (
+              <Trophy className="h-5 w-5 text-amber-500" />
+            ) : (
+              <Sparkles className="h-5 w-5 text-blue-500" />
             )}
-          </div>
-        </div>
-
-        {/* Stats row */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
-          <div className="rounded-xl bg-white/90 dark:bg-gray-900/70 border border-gray-200/80 dark:border-gray-800 p-3.5">
-            <div className="text-xs text-gray-500 dark:text-gray-400">
-              Completion
-            </div>
-            <div className="text-2xl font-extrabold text-blue-600 dark:text-blue-400 mt-0.5">
-              {stats.percentage}%
-            </div>
+            <span className="text-sm font-bold text-gray-900 dark:text-white">
+              {stats.percentage}% Complete
+            </span>
           </div>
 
-          <div className="rounded-xl bg-white/90 dark:bg-gray-900/70 border border-gray-200/80 dark:border-gray-800 p-3.5">
-            <div className="text-xs text-gray-500 dark:text-gray-400">
-              Topics Completed
-            </div>
-            <div className="text-2xl font-extrabold text-gray-900 dark:text-white mt-0.5">
-              {stats.completedTopics}
-              <span className="text-sm font-medium text-gray-400">
-                /{stats.totalTopics}
-              </span>
-            </div>
-          </div>
-
-          <div className="rounded-xl bg-white/90 dark:bg-gray-900/70 border border-gray-200/80 dark:border-gray-800 p-3.5">
-            <div className="text-xs text-gray-500 dark:text-gray-400">
-              Study Hours Done
-            </div>
-            <div className="text-2xl font-extrabold text-gray-900 dark:text-white mt-0.5">
-              {stats.completedHours}h
-              <span className="text-sm font-medium text-gray-400">
-                /{stats.totalHours}h
-              </span>
-            </div>
-          </div>
-
-          <div className="rounded-xl bg-white/90 dark:bg-gray-900/70 border border-gray-200/80 dark:border-gray-800 p-3.5">
-            <div className="text-xs text-gray-500 dark:text-gray-400">
-              Days Completed
-            </div>
-            <div className="text-2xl font-extrabold text-gray-900 dark:text-white mt-0.5">
-              {stats.completedDays}
-              <span className="text-sm font-medium text-gray-400">
-                /{stats.totalDays}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Main animated progress bar */}
-        <div className="mt-4">
-          <div className="h-2.5 w-full bg-blue-100 dark:bg-gray-800 rounded-full overflow-hidden">
+          <div className="flex-1 min-w-[160px] max-w-xs h-2 bg-blue-100 dark:bg-gray-800 rounded-full overflow-hidden">
             <motion.div
               className="h-full bg-gradient-to-r from-blue-500 via-indigo-500 to-emerald-500 rounded-full"
               initial={{ width: 0 }}
               animate={{ width: `${stats.percentage}%` }}
-              transition={{ duration: 0.4, ease: "easeOut" }}
+              transition={{ duration: 0.4 }}
             />
           </div>
-        </div>
-      </div>
 
-      {/* Controls: Filter & View Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center rounded-xl bg-gray-100 dark:bg-gray-800 p-1 border border-gray-200 dark:border-gray-700">
-          {(
-            [
-              { id: "all", label: `All (${stats.totalTopics})` },
-              {
-                id: "remaining",
-                label: `Remaining (${stats.totalTopics - stats.completedTopics})`,
-              },
-              {
-                id: "completed",
-                label: `Completed (${stats.completedTopics})`,
-              },
-            ] as const
-          ).map((tab) => (
+          <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
+            <span>
+              <strong className="text-gray-800 dark:text-gray-200">
+                {stats.completedTopics}/{stats.totalTopics}
+              </strong>{" "}
+              topics
+            </span>
+            <span>•</span>
+            <span>
+              <strong className="text-gray-800 dark:text-gray-200">
+                {stats.completedHours}h/{stats.totalHours}h
+              </strong>{" "}
+              studied
+            </span>
+            <span>•</span>
+            <span>
+              <strong className="text-gray-800 dark:text-gray-200">
+                {stats.completedDays}/{stats.totalDays}
+              </strong>{" "}
+              days done
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Horizontal scroll controls */}
+          <div className="inline-flex items-center rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden">
             <button
-              key={tab.id}
               type="button"
-              onClick={() => setFilter(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                filter === tab.id
-                  ? "bg-white dark:bg-gray-900 text-blue-600 dark:text-blue-400 shadow-sm"
-                  : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
-              }`}
+              onClick={() => scrollTimeline("left")}
+              className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300 transition-colors"
+              title="Scroll timeline left"
             >
-              {tab.label}
+              <ChevronLeft size={16} />
             </button>
-          ))}
-        </div>
+            <button
+              type="button"
+              onClick={() => scrollTimeline("right")}
+              className="p-1.5 border-l border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300 transition-colors"
+              title="Scroll timeline right"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
 
-        <div className="inline-flex items-center rounded-xl bg-gray-100 dark:bg-gray-800 p-1 border border-gray-200 dark:border-gray-700">
-          <button
-            type="button"
-            onClick={() => setViewMode("cards")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all ${
-              viewMode === "cards"
-                ? "bg-white dark:bg-gray-900 text-blue-600 dark:text-blue-400 shadow-sm"
-                : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
-            }`}
-          >
-            <ListChecks size={14} /> Checklist
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode("timeline")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all ${
-              viewMode === "timeline"
-                ? "bg-white dark:bg-gray-900 text-blue-600 dark:text-blue-400 shadow-sm"
-                : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
-            }`}
-          >
-            <GitCommitHorizontal size={14} /> Roadmap
-          </button>
+          {canSaveToCloud && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={onSaveProgress}
+              disabled={isSavingProgress}
+              variant={hasUnsavedProgress ? "default" : "outline"}
+              className={
+                hasUnsavedProgress
+                  ? "bg-blue-600 hover:bg-blue-700 text-white"
+                  : "border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300"
+              }
+            >
+              {isSavingProgress ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                  Saving...
+                </>
+              ) : hasUnsavedProgress ? (
+                <>
+                  <Save className="h-3.5 w-3.5 mr-1.5" />
+                  Save Progress
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />
+                  Progress Saved
+                </>
+              )}
+            </Button>
+          )}
         </div>
       </div>
 
-      {/* Empty filter state */}
-      {filteredDays.length === 0 ? (
-        <div className="text-center py-12 rounded-2xl border border-dashed border-gray-300 dark:border-gray-700">
-          <CheckCircle2 className="h-10 w-10 text-emerald-500 mx-auto mb-2" />
-          <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
-            {filter === "remaining"
-              ? "All topics are completed! Great work."
-              : "No completed topics yet. Check off topics as you study!"}
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setFilter("all")}
-            className="mt-3"
-          >
-            Show All Topics
-          </Button>
-        </div>
-      ) : viewMode === "cards" ? (
-        /* Checklist Day-by-Day Cards Grid */
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {filteredDays.map((day, dayIdx) => {
-            const topics = day.topics || [];
-            const dayTotalHours =
-              Math.round(
-                topics.reduce(
-                  (sum, t) => sum + (Number(t.hours_allocated) || 0),
-                  0,
-                ) * 10,
-              ) / 10;
-
-            const dayCompletedCount = topics.filter((_, idx) =>
-              completedTopics.has(getTopicKey(day.day, idx)),
-            ).length;
-            const isDayComplete =
-              topics.length > 0 && dayCompletedCount === topics.length;
-            const dayPercent =
-              topics.length > 0
-                ? Math.round((dayCompletedCount / topics.length) * 100)
-                : 0;
-
-            return (
+      {/* Edge-to-Edge Horizontal Glowing Timeline */}
+      <motion.div
+        ref={scrollContainerRef}
+        className="w-full overflow-x-auto py-10 px-6"
+        variants={container}
+        initial="hidden"
+        animate="show"
+      >
+        <div className="relative min-w-max mx-auto">
+          {/* Alternating Top Cards Row + Center Edge-to-Edge Line + Bottom Cards Row */}
+          <div className="relative flex items-stretch">
+            {/* Full edge-to-edge glowing horizontal timeline track */}
+            <motion.div
+              className="pointer-events-none absolute left-0 right-0 top-1/2 -translate-y-1/2 h-1.5 bg-gradient-to-r from-blue-300 via-blue-500 to-blue-300 dark:from-blue-700 dark:via-blue-400 dark:to-blue-700 rounded-full z-10"
+              initial={{ scaleX: 0, opacity: 0 }}
+              animate={{ scaleX: 1, opacity: 1 }}
+              transition={{ duration: 1.2, ease: "easeOut" }}
+            >
+              {/* Animated glowing dot moving across the edge-to-edge timeline */}
               <motion.div
-                key={`${day.day}-${dayIdx}`}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: Math.min(dayIdx * 0.04, 0.3) }}
-                className={`rounded-2xl border p-5 flex flex-col justify-between transition-all ${
-                  isDayComplete
-                    ? "bg-emerald-50/40 dark:bg-emerald-950/15 border-emerald-300/80 dark:border-emerald-800/60"
-                    : "bg-gray-50/70 dark:bg-gray-800/40 border-gray-200 dark:border-gray-800 hover:border-blue-300 dark:hover:border-blue-800"
-                }`}
-              >
-                <div>
-                  {/* Day Header */}
-                  <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-gray-200/80 dark:border-gray-700/80">
-                    <div className="flex items-center gap-2.5">
-                      <div
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-sm ${
-                          isDayComplete
-                            ? "bg-emerald-500 text-white"
-                            : "bg-blue-600 text-white"
-                        }`}
-                      >
-                        {isDayComplete ? <CheckCircle2 size={18} /> : day.day}
-                      </div>
-                      <div>
-                        <h4 className="font-bold text-gray-900 dark:text-white flex items-center gap-2">
-                          Day {day.day}
-                          <span className="text-xs font-medium text-gray-500 dark:text-gray-400 inline-flex items-center gap-1">
-                            <Clock size={12} /> {dayTotalHours}h
-                          </span>
-                        </h4>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">
-                          {dayCompletedCount}/{topics.length} topics done
-                        </div>
-                      </div>
-                    </div>
+                className="absolute w-4 h-4 bg-blue-400 rounded-full shadow-lg shadow-blue-500/60 top-1/2 -translate-y-1/2"
+                animate={{
+                  left: ["0%", "100%"],
+                  opacity: [0, 1, 0],
+                }}
+                transition={{
+                  duration: 8,
+                  repeat: Infinity,
+                  ease: "easeInOut",
+                }}
+              />
+            </motion.div>
 
-                    {topics.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => onToggleDay(day, !isDayComplete)}
-                        className={`text-xs font-medium px-2.5 py-1.5 rounded-lg border inline-flex items-center gap-1 transition-colors ${
-                          isDayComplete
-                            ? "bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:text-gray-900"
-                            : "bg-blue-50 dark:bg-blue-900/30 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50"
-                        }`}
-                      >
-                        {isDayComplete ? (
-                          <>
-                            <RotateCcw size={12} /> Reset
-                          </>
-                        ) : (
-                          <>
-                            <CheckCheck size={13} /> Mark Done
-                          </>
-                        )}
-                      </button>
+            {studyPlan.map((day, index) => {
+              const isTop = index % 2 === 0;
+              const topics = day.topics || [];
+              const dayDoneCount = topics.filter((_, tIdx) =>
+                completedTopics.has(getTopicKey(day.day, tIdx)),
+              ).length;
+              const isDayComplete =
+                topics.length > 0 && dayDoneCount === topics.length;
+
+              return (
+                <div
+                  key={`${day.day}-${index}`}
+                  className="relative flex flex-col items-center mx-4 first:ml-0 last:mr-0"
+                  style={{ width: 310 }}
+                >
+                  {/* TOP HALF */}
+                  <div className="flex-1 w-full flex flex-col justify-end items-center pb-0">
+                    {isTop && (
+                      <>
+                        {renderDayCard(day, index)}
+                        <motion.div
+                          className={`w-0.5 h-10 ${
+                            isDayComplete
+                              ? "bg-gradient-to-b from-emerald-400 to-emerald-600"
+                              : "bg-gradient-to-b from-blue-300 to-blue-500 dark:from-blue-400 dark:to-blue-500"
+                          }`}
+                          initial={{ scaleY: 0 }}
+                          animate={{ scaleY: 1 }}
+                          transition={{
+                            delay: Math.min(index * 0.08, 0.5),
+                            duration: 0.35,
+                          }}
+                        />
+                      </>
                     )}
                   </div>
 
-                  {/* Topic Checklist */}
-                  <ul className="space-y-2.5">
-                    {topics.map((topic, topicIdx) => {
-                      const isDone = completedTopics.has(
-                        getTopicKey(day.day, topicIdx),
-                      );
-                      if (filter === "completed" && !isDone) return null;
-                      if (filter === "remaining" && isDone) return null;
-
-                      return (
-                        <li key={topicIdx}>
-                          <button
-                            type="button"
-                            onClick={() => onToggleTopic(day.day, topicIdx)}
-                            className={`w-full text-left p-3 rounded-xl border transition-all flex items-start gap-3 ${
-                              isDone
-                                ? "bg-white/70 dark:bg-gray-900/50 border-emerald-200/80 dark:border-emerald-900/60"
-                                : "bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-800 hover:border-blue-400 dark:hover:border-blue-700 shadow-xs"
-                            }`}
-                          >
-                            <span className="mt-0.5 shrink-0">
-                              {isDone ? (
-                                <CheckCircle2 className="h-5 w-5 text-emerald-500" />
-                              ) : (
-                                <Circle className="h-5 w-5 text-gray-300 dark:text-gray-600" />
-                              )}
-                            </span>
-
-                            <div className="flex-1 min-w-0">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span
-                                  className={`text-sm font-medium leading-snug ${
-                                    isDone
-                                      ? "line-through text-gray-400 dark:text-gray-500"
-                                      : "text-gray-900 dark:text-gray-100"
-                                  }`}
-                                >
-                                  {topic.topic}
-                                </span>
-                              </div>
-
-                              <div className="flex flex-wrap items-center gap-2 mt-1.5">
-                                <span
-                                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border capitalize ${getFocusBadgeStyle(
-                                    topic.focus_area,
-                                  )}`}
-                                >
-                                  {topic.focus_area}
-                                </span>
-                                <span className="text-[11px] font-medium text-gray-500 dark:text-gray-400 inline-flex items-center gap-1">
-                                  <Clock size={11} /> {topic.hours_allocated}h
-                                </span>
-                              </div>
-
-                              {topic.notes && (
-                                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1.5 leading-relaxed">
-                                  {topic.notes}
-                                </p>
-                              )}
-                            </div>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-
-                {/* Day Notes & Mini Progress Bar */}
-                <div className="mt-4 pt-3 border-t border-gray-200/70 dark:border-gray-700/70 space-y-2.5">
-                  {day.notes && (
-                    <div className="flex items-start gap-2 text-xs text-gray-600 dark:text-gray-300 bg-blue-50/70 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900/50 rounded-lg p-2.5">
-                      <AlertCircle
-                        size={14}
-                        className="text-blue-500 mt-0.5 shrink-0"
-                      />
-                      <span>{day.notes}</span>
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-2.5">
-                    <div className="h-1.5 flex-1 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-300 ${
-                          isDayComplete ? "bg-emerald-500" : "bg-blue-500"
-                        }`}
-                        style={{ width: `${dayPercent}%` }}
-                      />
-                    </div>
-                    <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 w-9 text-right">
-                      {dayPercent}%
-                    </span>
-                  </div>
-                </div>
-              </motion.div>
-            );
-          })}
-        </div>
-      ) : (
-        /* Clean Vertical Roadmap Timeline View */
-        <div className="relative pl-6 sm:pl-8 space-y-6 before:content-[''] before:absolute before:left-3 sm:before:left-4 before:top-3 before:bottom-3 before:w-0.5 before:bg-gradient-to-b before:from-blue-500 before:via-indigo-500 before:to-emerald-500">
-          {filteredDays.map((day, idx) => {
-            const topics = day.topics || [];
-            const doneCount = topics.filter((_, tIdx) =>
-              completedTopics.has(getTopicKey(day.day, tIdx)),
-            ).length;
-            const isDayComplete =
-              topics.length > 0 && doneCount === topics.length;
-
-            return (
-              <motion.div
-                key={`${day.day}-${idx}`}
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: Math.min(idx * 0.04, 0.3) }}
-                className="relative"
-              >
-                {/* Timeline node */}
-                <div
-                  className={`absolute -left-6 sm:-left-8 top-4 w-6 h-6 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs font-bold shadow-md border-2 border-white dark:border-gray-900 ${
-                    isDayComplete
-                      ? "bg-emerald-500 text-white"
-                      : "bg-blue-600 text-white"
-                  }`}
-                >
-                  {isDayComplete ? <CheckCircle2 size={14} /> : day.day}
-                </div>
-
-                <div className="ml-3 rounded-2xl border border-gray-200 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-800/40 p-4 sm:p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                    <div className="flex items-center gap-2">
-                      <Calendar size={15} className="text-blue-500" />
-                      <h4 className="font-bold text-gray-900 dark:text-white">
-                        Day {day.day}
-                      </h4>
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-medium">
-                        {doneCount}/{topics.length} done
-                      </span>
-                    </div>
-                    <button
+                  {/* CENTER PULSING NODE ON THE HORIZONTAL LINE */}
+                  <div className="relative z-20 flex items-center justify-center my-0 h-10">
+                    <motion.button
                       type="button"
                       onClick={() => onToggleDay(day, !isDayComplete)}
-                      className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                      title={`Day ${day.day}: click to mark ${isDayComplete ? "incomplete" : "complete"}`}
+                      className={`relative w-9 h-9 rounded-full flex items-center justify-center shadow-lg cursor-pointer ${
+                        isDayComplete
+                          ? "bg-gradient-to-br from-emerald-400 to-emerald-600"
+                          : "bg-gradient-to-br from-blue-400 to-blue-600 dark:from-blue-300 dark:to-blue-500"
+                      }`}
+                      whileHover={{
+                        scale: 1.2,
+                        boxShadow: isDayComplete
+                          ? "0 0 18px rgba(16, 185, 129, 0.75)"
+                          : "0 0 18px rgba(59, 130, 246, 0.75)",
+                      }}
+                      whileTap={{ scale: 0.92 }}
+                      transition={{
+                        type: "spring",
+                        stiffness: 500,
+                        damping: 12,
+                      }}
                     >
-                      {isDayComplete ? "Unmark Day" : "Complete Day"}
-                    </button>
+                      {/* Ripple animations */}
+                      <motion.span
+                        className={`pointer-events-none absolute inset-0 rounded-full opacity-60 ${
+                          isDayComplete ? "bg-emerald-400" : "bg-blue-400"
+                        }`}
+                        animate={{
+                          scale: [1, 1.75, 1],
+                          opacity: [0.55, 0, 0.55],
+                        }}
+                        transition={{
+                          duration: 2.2,
+                          repeat: Infinity,
+                          repeatType: "loop",
+                          delay: index * 0.15,
+                        }}
+                      />
+                      <span className="relative z-10 text-white font-bold text-sm flex items-center justify-center">
+                        {isDayComplete ? <CheckCircle2 size={18} /> : day.day}
+                      </span>
+                    </motion.button>
                   </div>
 
-                  <div className="space-y-2">
-                    {topics.map((topic, tIdx) => {
-                      const isDone = completedTopics.has(
-                        getTopicKey(day.day, tIdx),
-                      );
-                      if (filter === "completed" && !isDone) return null;
-                      if (filter === "remaining" && isDone) return null;
-
-                      return (
-                        <button
-                          key={tIdx}
-                          type="button"
-                          onClick={() => onToggleTopic(day.day, tIdx)}
-                          className="w-full text-left flex items-center justify-between gap-3 p-2.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200/80 dark:border-gray-800 hover:border-blue-400 transition-colors"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            {isDone ? (
-                              <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
-                            ) : (
-                              <BookOpen className="h-4 w-4 text-blue-500 shrink-0" />
-                            )}
-                            <span
-                              className={`text-sm truncate ${
-                                isDone
-                                  ? "line-through text-gray-400"
-                                  : "text-gray-800 dark:text-gray-200 font-medium"
-                              }`}
-                            >
-                              {topic.topic}
-                            </span>
-                          </div>
-                          <span className="text-xs text-gray-500 shrink-0">
-                            {topic.hours_allocated}h
-                          </span>
-                        </button>
-                      );
-                    })}
+                  {/* BOTTOM HALF */}
+                  <div className="flex-1 w-full flex flex-col justify-start items-center pt-0">
+                    {!isTop && (
+                      <>
+                        <motion.div
+                          className={`w-0.5 h-10 ${
+                            isDayComplete
+                              ? "bg-gradient-to-b from-emerald-600 to-emerald-400"
+                              : "bg-gradient-to-b from-blue-500 to-blue-300 dark:from-blue-500 dark:to-blue-400"
+                          }`}
+                          initial={{ scaleY: 0 }}
+                          animate={{ scaleY: 1 }}
+                          transition={{
+                            delay: Math.min(index * 0.08, 0.5),
+                            duration: 0.35,
+                          }}
+                        />
+                        {renderDayCard(day, index)}
+                      </>
+                    )}
                   </div>
-
-                  {day.notes && (
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-3 italic">
-                      Tip: {day.notes}
-                    </p>
-                  )}
                 </div>
-              </motion.div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
-      )}
+      </motion.div>
     </div>
   );
 };
