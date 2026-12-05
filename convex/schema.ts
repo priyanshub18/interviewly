@@ -250,12 +250,14 @@ export default defineSchema({
               hours_allocated: v.number(),
               focus_area: v.string(),
               notes: v.optional(v.string()),
+              completed: v.optional(v.boolean()),
             })
           )
         ),
         notes: v.optional(v.string()),
       })
     ),
+    completedTopics: v.optional(v.array(v.string())),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

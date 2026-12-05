@@ -1,16 +1,35 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
-import Error from "next/error";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(
+      () => reject(new Error(`Gemini request timed out after ${ms / 1000}s`)),
+      ms,
+    );
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timeoutId) clearTimeout(timeoutId);
+  });
+}
 
 function extractJSON(input: string | object) {
   try {
     if (typeof input === "object") return input;
 
     if (typeof input === "string") {
-      const backtickMatch = input.match(/```json([\s\S]*?)```/);
-      if (backtickMatch) {
+      const trimmed = input.trim();
+      try {
+        return JSON.parse(trimmed);
+      } catch {
+        // try fenced fallback
+      }
+
+      const backtickMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+      if (backtickMatch?.[1]) {
         try {
           return JSON.parse(backtickMatch[1].trim());
         } catch (error) {
@@ -19,14 +38,16 @@ function extractJSON(input: string | object) {
         }
       }
 
-      try {
-        return JSON.parse(input);
-      } catch (error) {
-        console.error("Error parsing direct JSON:", error);
-        return null;
+      const start = trimmed.indexOf("{");
+      const end = trimmed.lastIndexOf("}");
+      if (start !== -1 && end > start) {
+        try {
+          return JSON.parse(trimmed.slice(start, end + 1));
+        } catch {
+          return null;
+        }
       }
     }
-    console.error("No valid JSON could be extracted");
     return null;
   } catch (error) {
     console.error("Unexpected error in extractJSON function:", error);
@@ -34,42 +55,99 @@ function extractJSON(input: string | object) {
   }
 }
 
+function sanitizeStudyPlan(rawPlan: unknown) {
+  if (!Array.isArray(rawPlan)) return [];
+
+  return rawPlan.map((rawDay, dayIdx) => {
+    const dayObj =
+      rawDay && typeof rawDay === "object"
+        ? (rawDay as Record<string, unknown>)
+        : {};
+    const parsedDay = Number(dayObj.day);
+    const day =
+      Number.isFinite(parsedDay) && parsedDay > 0
+        ? Math.floor(parsedDay)
+        : dayIdx + 1;
+
+    const rawTopics = Array.isArray(dayObj.topics) ? dayObj.topics : [];
+    const topics = rawTopics
+      .filter((t) => t && typeof t === "object")
+      .map((rawTopic) => {
+        const topicObj = rawTopic as Record<string, unknown>;
+        const parsedHours = Number(topicObj.hours_allocated);
+        const hours_allocated =
+          Number.isFinite(parsedHours) && parsedHours >= 0
+            ? Math.round(parsedHours * 10) / 10
+            : 1;
+
+        const cleanTopic: {
+          topic: string;
+          hours_allocated: number;
+          focus_area: string;
+          notes?: string;
+        } = {
+          topic:
+            typeof topicObj.topic === "string" && topicObj.topic.trim()
+              ? topicObj.topic.trim()
+              : "Interview Preparation Topic",
+          hours_allocated,
+          focus_area:
+            typeof topicObj.focus_area === "string" &&
+            topicObj.focus_area.trim()
+              ? topicObj.focus_area.trim()
+              : "learning",
+        };
+
+        if (typeof topicObj.notes === "string" && topicObj.notes.trim()) {
+          cleanTopic.notes = topicObj.notes.trim();
+        }
+
+        return cleanTopic;
+      });
+
+    const cleanDay: {
+      day: number;
+      topics: typeof topics;
+      notes?: string;
+    } = {
+      day,
+      topics,
+    };
+
+    if (typeof dayObj.notes === "string" && dayObj.notes.trim()) {
+      cleanDay.notes = dayObj.notes.trim();
+    }
+
+    return cleanDay;
+  });
+}
+
 export async function POST(req: Request) {
   try {
-    //console.log("POST request received");
-
-    // Improved error handling for request body parsing
-    let requestBody;
+    let requestBody: Record<string, unknown>;
     try {
       const text = await req.text();
-      //console.log("Raw request body:", text);
       requestBody = JSON.parse(text);
     } catch (error: any) {
-      console.error("Error parsing request body:", error);
       return new Response(
         JSON.stringify({
           error: "Invalid JSON in request body",
           details: error.message,
-          position: error.message.match(/position (\d+)/)?.[1] || "unknown",
         }),
-        {
-          status: 400,
-          headers: {
-            "Content-Type": "application/json",
-          },
-        },
+        { status: 400, headers: { "Content-Type": "application/json" } },
       );
     }
 
     const {
       job_title,
+      company_name,
+      job_level,
       number_of_days,
       hours_per_day,
       my_current_skills,
       required_job_skills,
     } = requestBody;
 
-    // Validate required fields
     if (
       !job_title ||
       !number_of_days ||
@@ -89,140 +167,163 @@ export async function POST(req: Request) {
           ],
           received: Object.keys(requestBody),
         }),
-        {
-          status: 400,
-          headers: {
-            "Content-Type": "application/json",
-          },
-        },
+        { status: 400, headers: { "Content-Type": "application/json" } },
       );
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
       return new Response(JSON.stringify({ error: "API key not found" }), {
         status: 500,
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
       });
     }
 
-    try {
-      const genAI = new GoogleGenerativeAI(apiKey);
+    const daysCount = Math.min(60, Math.max(1, Number(number_of_days) || 7));
+    const dailyHours = Math.min(12, Math.max(0.5, Number(hours_per_day) || 2));
+    const currentSkillsList = Array.isArray(my_current_skills)
+      ? my_current_skills.join(", ")
+      : String(my_current_skills);
+    const requiredSkillsList = Array.isArray(required_job_skills)
+      ? required_job_skills.join(", ")
+      : String(required_job_skills);
+    const companyText =
+      typeof company_name === "string" && company_name.trim()
+        ? company_name.trim()
+        : "a top tech company";
+    const levelText =
+      typeof job_level === "string" && job_level.trim()
+        ? ` (${job_level.trim()} level)`
+        : "";
 
-      const model = genAI.getGenerativeModel({
-        model: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
-      });
+    const genAI = new GoogleGenerativeAI(apiKey);
+    const primaryModel =
+      process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+    const modelsToTry = Array.from(
+      new Set([
+        primaryModel,
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest",
+      ]),
+    );
 
-      const generationConfig = {
-        temperature: 1,
-        topP: 0.95,
-        topK: 40,
-        maxOutputTokens: 8192,
-        responseMimeType: "application/json",
-      };
+    const generationConfig = {
+      temperature: 0.7,
+      topP: 0.95,
+      topK: 40,
+      maxOutputTokens: 8192,
+      responseMimeType: "application/json",
+    };
 
-      const prompt = `I am preparing for an interview for the role of ${job_title} at a FAANG Company, and my interview is scheduled on ${new Date(Date.now() + number_of_days * 24 * 60 * 60 * 1000).toDateString()}. 
-I have ${number_of_days} days left to prepare, and I can study for ${hours_per_day} hours each day. 
-I will provide a list of skills I already possess: ${my_current_skills}, and the list of skills required for the job: ${required_job_skills}. 
-Based on this information, generate a personalized study plan in JSON format. 
-The JSON should contain an array called "study_plan" with ${number_of_days} entries—one for each day—where each entry includes: 
-"day": the day number, 
-"topics": a list of topics to study that day, 
-"hours_allocated": time assigned to each topic, 
-"focus_area": either "learning" for new skills or "revision" for familiar ones, 
-"notes": optional recommendations like mock interviews, rest days, or quick reviews.`;
+    const startDate = new Date();
+    const interviewDate = new Date(
+      Date.now() + daysCount * 24 * 60 * 60 * 1000,
+    );
 
-      try {
-        const chatSession = model.startChat({
-          generationConfig,
-          history: [
-            {
-              role: "user",
-              parts: [
-                {
-                  text: 'I am preparing for an interview for the role of Software Engineer at Google, and my interview is scheduled on April 20, 2025. I have 7 days left to prepare, and I can study for 6 hours each day. I will provide a list of skills I already possess: Data Structures, JavaScript, React, Git, and the list of skills required for the job: System Design, Algorithms, React, TypeScript, Behavioral Interview Preparation. Based on this information, generate a personalized study plan in JSON format. The JSON should contain an array called "study_plan" with 7 entries—one for each day—where each entry includes:\n\t•\t"day": the day number,\n\t•\t"topics": a list of topics to study that day,\n\t•\t"hours_allocated": time assigned to each topic,\n\t•\t"focus_area": either "learning" for new skills or "revision" for familiar ones,',
-                },
-              ],
-            },
-            {
-              role: "model",
-              parts: [
-                {
-                  text: '```json\n{\n  "interview_date": "April 20, 2025",\n  "preparation_start_date": "April 13, 2025",\n  "skills_possessed": ["Data Structures", "JavaScript", "React", "Git"],\n  "skills_required": ["System Design", "Algorithms", "React", "TypeScript", "Behavioral Interview Preparation"],\n  "study_plan": [\n    {\n      "day": 1,\n      "topics": [\n        {"topic": "System Design Fundamentals (Scalability, Availability, Consistency)", "hours_allocated": 2, "focus_area": "learning"},\n        {"topic": "TypeScript Basics (Types, Interfaces, Classes)", "hours_allocated": 2, "focus_area": "learning"},\n        {"topic": "React Revision (Component Lifecycle, Hooks)", "hours_allocated": 2, "focus_area": "revision"}\n      ]\n    },\n    {\n      "day": 2,\n      "topics": [\n        {"topic": "System Design Patterns (Caching, Load Balancing)", "hours_allocated": 2, "focus_area": "learning"},\n        {"topic": "TypeScript Advanced Types and Generics", "hours_allocated": 2, "focus_area": "learning"},\n        {"topic": "Algorithms: Array and String Manipulation", "hours_allocated": 2, "focus_area": "learning"}\n      ]\n    },\n    {\n      "day": 3,\n      "topics": [\n        {"topic": "Algorithms: Sorting Algorithms (Merge Sort, Quick Sort)", "hours_allocated": 3, "focus_area": "learning"},\n        {"topic": "Behavioral Questions: Project Experience and Challenges", "hours_allocated": 3, "focus_area": "learning"}\n      ]\n    },\n    {\n      "day": 4,\n      "topics": [\n        {"topic": "Algorithms: Search Algorithms (Binary Search, Depth-First Search, Breadth-First Search)", "hours_allocated": 3, "focus_area": "learning"},\n        {"topic": "React with TypeScript: Creating components and handling props", "hours_allocated": 3, "focus_area": "learning"}\n      ]\n    },\n    {\n      "day": 5,\n      "topics": [\n        {"topic": "System Design: Designing a URL Shortener", "hours_allocated": 3, "focus_area": "learning"},\n        {"topic": "Algorithms: Dynamic Programming (Basic Problems)", "hours_allocated": 3, "focus_area": "learning"}\n      ]\n    },\n    {\n      "day": 6,\n      "topics": [\n        {"topic": "Behavioral Questions: Leadership and Teamwork", "hours_allocated": 3, "focus_area": "learning"},\n        {"topic": "Algorithms: Graph Algorithms (Dijkstra, Topological Sort)", "hours_allocated": 3, "focus_area": "learning"}\n      ]\n    },\n    {\n      "day": 7,\n      "topics": [\n        {"topic": "System Design Review and Practice (Overall Architectures)", "hours_allocated": 2, "focus_area": "revision"},\n        {"topic": "Algorithms Review (All Topics)", "hours_allocated": 2, "focus_area": "revision"},\n        {"topic": "Behavioral Questions: Review STAR method and practice", "hours_allocated": 2, "focus_area": "revision"}\n      ]\n    }\n  ]\n}\n```\n',
-                },
-              ],
-            },
-          ],
-        });
+    const prompt = `Build a personalized ${daysCount}-day interview preparation study plan.
 
-        const result = await chatSession.sendMessage(prompt);
-        const ans = extractJSON(result.response.text());
+CANDIDATE PROFILE:
+- Target Role: ${job_title}${levelText}
+- Target Company: ${companyText}
+- Preparation Window: ${daysCount} days (${startDate.toDateString()} to ${interviewDate.toDateString()})
+- Daily Study Budget: ${dailyHours} hours/day
+- Current Skills: ${currentSkillsList}
+- Required Job Skills: ${requiredSkillsList}
 
-        if (!ans) {
-          return new Response(
-            JSON.stringify({
-              error: "Failed to parse JSON response from Gemini",
-            }),
-            {
-              status: 500,
-              headers: {
-                "Content-Type": "application/json",
-              },
-            },
-          );
+RULES:
+1. "study_plan" MUST contain exactly ${daysCount} entries numbered day 1 through ${daysCount}.
+2. Prioritize learning missing/gap skills early, then schedule targeted revision and mock interviews near the interview date. If there are no skill gaps, create a focused deep-dive revision and mock-interview schedule.
+3. For each day, the sum of "hours_allocated" across "topics" should equal ${dailyHours}.
+4. Set "focus_area" to "learning", "revision", or "practice".
+5. Include practical, actionable topic names and helpful concise "notes".
+
+Return ONLY a valid JSON object matching this exact schema:
+{
+  "interview_date": "${interviewDate.toDateString()}",
+  "preparation_start_date": "${startDate.toDateString()}",
+  "study_plan": [
+    {
+      "day": 1,
+      "topics": [
+        {
+          "topic": "Specific actionable topic",
+          "hours_allocated": 1,
+          "focus_area": "learning",
+          "notes": "Brief tip or sub-topics"
         }
+      ],
+      "notes": "Short daily focus summary"
+    }
+  ]
+}`;
 
-        return new Response(JSON.stringify(ans), {
-          status: 200,
-          headers: {
-            "Content-Type": "application/json",
-          },
-        });
-      } catch (error: any) {
-        console.error("Error in chatSession communication:", error);
-        return new Response(
-          JSON.stringify({
-            error: "Failed to communicate with Gemini API",
-            details: error.message,
-          }),
-          {
-            status: 500,
-            headers: {
-              "Content-Type": "application/json",
-            },
-          },
+    let rawText: string | null = null;
+    let lastError: unknown = null;
+
+    for (const modelName of modelsToTry) {
+      try {
+        const model = genAI.getGenerativeModel(
+          { model: modelName, generationConfig },
+          { timeout: 20_000 },
+        );
+        const result = await withTimeout(model.generateContent(prompt), 20_000);
+        rawText = result.response.text();
+        break;
+      } catch (err) {
+        lastError = err;
+        console.warn(
+          `[api/generate-studyplan] Model "${modelName}" failed, trying fallback:`,
+          err instanceof Error ? err.message : err,
         );
       }
-    } catch (error: any) {
-      console.error("Error initializing Gemini API:", error);
+    }
+
+    if (!rawText) {
+      const msg =
+        lastError instanceof Error ? lastError.message : "AI service error";
       return new Response(
         JSON.stringify({
-          error: "Failed to initialize Gemini API",
-          details: error.message,
+          error: "Failed to communicate with Gemini API",
+          details: msg,
         }),
-        {
-          status: 500,
-          headers: {
-            "Content-Type": "application/json",
-          },
-        },
+        { status: 500, headers: { "Content-Type": "application/json" } },
       );
     }
+
+    const parsed = extractJSON(rawText) as Record<string, unknown> | null;
+    const sanitizedPlan = sanitizeStudyPlan(parsed?.study_plan);
+
+    if (!parsed || sanitizedPlan.length === 0) {
+      return new Response(
+        JSON.stringify({
+          error: "Failed to parse valid study plan JSON from Gemini",
+        }),
+        { status: 500, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    return new Response(
+      JSON.stringify({
+        interview_date:
+          typeof parsed.interview_date === "string"
+            ? parsed.interview_date
+            : interviewDate.toDateString(),
+        preparation_start_date:
+          typeof parsed.preparation_start_date === "string"
+            ? parsed.preparation_start_date
+            : startDate.toDateString(),
+        study_plan: sanitizedPlan,
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
   } catch (error: any) {
-    console.error("Unhandled error in POST handler:", error);
+    console.error("Unhandled error in /api/generate-studyplan:", error);
     return new Response(
       JSON.stringify({
         error: "Internal server error",
         details: error.message,
       }),
-      {
-        status: 500,
-        headers: {
-          "Content-Type": "application/json",
-        },
-      },
+      { status: 500, headers: { "Content-Type": "application/json" } },
     );
   }
 }

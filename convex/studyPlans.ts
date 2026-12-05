@@ -1,6 +1,22 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 
+const studyPlanDayValidator = v.object({
+  day: v.number(),
+  topics: v.optional(
+    v.array(
+      v.object({
+        topic: v.string(),
+        hours_allocated: v.number(),
+        focus_area: v.string(),
+        notes: v.optional(v.string()),
+        completed: v.optional(v.boolean()),
+      }),
+    ),
+  ),
+  notes: v.optional(v.string()),
+});
+
 // Save a new study plan
 export const saveStudyPlan = mutation({
   args: {
@@ -11,39 +27,33 @@ export const saveStudyPlan = mutation({
     requiredSkills: v.array(v.string()),
     prepDays: v.number(),
     hoursPerDay: v.number(),
-    studyPlan: v.array(
-      v.object({
-        day: v.number(),
-        topics: v.optional(
-          v.array(
-            v.object({
-              topic: v.string(),
-              hours_allocated: v.number(),
-              focus_area: v.string(),
-              notes: v.optional(v.string()),
-            })
-          )
-        ),
-        notes: v.optional(v.string()),
-      })
-    ),
+    studyPlan: v.array(studyPlanDayValidator),
+    completedTopics: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Unauthorized");
 
     const now = Date.now();
-    
+
     return await ctx.db.insert("studyPlans", {
       userId: identity.subject,
-      ...args,
+      jobTitle: args.jobTitle,
+      companyName: args.companyName,
+      jobLevel: args.jobLevel,
+      userSkills: args.userSkills,
+      requiredSkills: args.requiredSkills,
+      prepDays: args.prepDays,
+      hoursPerDay: args.hoursPerDay,
+      studyPlan: args.studyPlan,
+      completedTopics: args.completedTopics ?? [],
       createdAt: now,
       updatedAt: now,
     });
   },
 });
 
-// Get all study plans for a user
+// Get all study plans for a user (newest first)
 export const getUserStudyPlans = query({
   args: {},
   handler: async (ctx) => {
@@ -84,8 +94,8 @@ export const getRecentStudyPlans = query({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
 
-    const cutoffTime = Date.now() - (days * 24 * 60 * 60 * 1000);
-    
+    const cutoffTime = Date.now() - days * 24 * 60 * 60 * 1000;
+
     const studyPlans = await ctx.db
       .query("studyPlans")
       .withIndex("by_user_id", (q) => q.eq("userId", identity.subject))
@@ -108,30 +118,15 @@ export const updateStudyPlan = mutation({
     requiredSkills: v.array(v.string()),
     prepDays: v.number(),
     hoursPerDay: v.number(),
-    studyPlan: v.array(
-      v.object({
-        day: v.number(),
-        topics: v.optional(
-          v.array(
-            v.object({
-              topic: v.string(),
-              hours_allocated: v.number(),
-              focus_area: v.string(),
-              notes: v.optional(v.string()),
-            })
-          )
-        ),
-        notes: v.optional(v.string()),
-      })
-    ),
+    studyPlan: v.array(studyPlanDayValidator),
+    completedTopics: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Unauthorized");
 
     const { studyPlanId, ...updateData } = args;
-    
-    // Verify the study plan belongs to the user
+
     const existingPlan = await ctx.db.get(studyPlanId);
     if (!existingPlan || existingPlan.userId !== identity.subject) {
       throw new Error("Unauthorized to update this study plan");
@@ -144,6 +139,33 @@ export const updateStudyPlan = mutation({
   },
 });
 
+// Save progress (completed topics) for an existing study plan
+export const updateStudyPlanProgress = mutation({
+  args: {
+    studyPlanId: v.id("studyPlans"),
+    completedTopics: v.array(v.string()),
+    studyPlan: v.optional(v.array(studyPlanDayValidator)),
+  },
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new Error("Unauthorized");
+
+    const existingPlan = await ctx.db.get(args.studyPlanId);
+    if (!existingPlan || existingPlan.userId !== identity.subject) {
+      throw new Error("Unauthorized to update progress for this study plan");
+    }
+
+    const updatedAt = Date.now();
+    await ctx.db.patch(args.studyPlanId, {
+      completedTopics: args.completedTopics,
+      ...(args.studyPlan ? { studyPlan: args.studyPlan } : {}),
+      updatedAt,
+    });
+
+    return { success: true, updatedAt };
+  },
+});
+
 // Delete a study plan
 export const deleteStudyPlan = mutation({
   args: { studyPlanId: v.id("studyPlans") },
@@ -151,7 +173,6 @@ export const deleteStudyPlan = mutation({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Unauthorized");
 
-    // Verify the study plan belongs to the user
     const existingPlan = await ctx.db.get(studyPlanId);
     if (!existingPlan || existingPlan.userId !== identity.subject) {
       throw new Error("Unauthorized to delete this study plan");
@@ -160,4 +181,4 @@ export const deleteStudyPlan = mutation({
     await ctx.db.delete(studyPlanId);
     return { success: true };
   },
-}); 
+});
