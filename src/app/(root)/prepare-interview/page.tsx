@@ -758,8 +758,8 @@ export default function InterviewPrepApp() {
   ];
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100">
-      <div className="container mx-auto px-4 max-w-6xl pt-20 pb-16">
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 overflow-x-hidden">
+      <div className="container mx-auto px-4 max-w-6xl pt-20 pb-8">
         {/* Top Hero Header */}
         <motion.div
           initial={{ opacity: 0, y: 14 }}
@@ -1218,8 +1218,8 @@ export default function InterviewPrepApp() {
                 </div>
               )}
 
-              {/* Interactive Study Plan & Progress Tracker */}
-              <div className="rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 shadow-sm">
+              {/* Interactive Edge-to-Edge Open Study Plan Timeline */}
+              <div className="relative w-screen left-1/2 -translate-x-1/2 pb-12">
                 <PreparedPlan
                   prepDays={prepDays}
                   jobTitle={jobTitle}
