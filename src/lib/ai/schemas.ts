@@ -3,14 +3,99 @@ import { z } from "zod";
 // ==========================================
 // 1. Enhance Resume
 // ==========================================
-export const enhanceResumeInputSchema = z.object({
-  resume_content: z.string().trim().min(1, "Resume content is required").max(25_000),
-  target_role: z.string().trim().max(200).optional().default(""),
-  target_industry: z.string().trim().max(200).optional().default(""),
+export const structuredResumeSectionsSchema = z.object({
+  summary: z.string().max(4_000).optional().default(""),
+  experience: z
+    .array(
+      z.object({
+        id: z.string(),
+        position: z.string().optional().default(""),
+        company: z.string().optional().default(""),
+        duration: z.string().optional().default(""),
+        description: z.string().max(4_000).optional().default(""),
+      }),
+    )
+    .max(20)
+    .optional()
+    .default([]),
+  education: z
+    .array(
+      z.object({
+        id: z.string(),
+        degree: z.string().optional().default(""),
+        institution: z.string().optional().default(""),
+        year: z.string().optional().default(""),
+        details: z.string().max(2_000).optional().default(""),
+      }),
+    )
+    .max(15)
+    .optional()
+    .default([]),
+  projects: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string().optional().default(""),
+        technologies: z.string().optional().default(""),
+        description: z.string().max(4_000).optional().default(""),
+      }),
+    )
+    .max(20)
+    .optional()
+    .default([]),
+});
+
+export const enhanceResumeInputSchema = z
+  .object({
+    resume_content: z.string().trim().max(25_000).optional().default(""),
+    target_role: z.string().trim().max(200).optional().default(""),
+    target_industry: z.string().trim().max(200).optional().default(""),
+    section_type: z
+      .enum(["summary", "experience", "project", "education", "full"])
+      .optional()
+      .default("summary"),
+    structured_sections: structuredResumeSectionsSchema.optional(),
+  })
+  .refine(
+    (data) =>
+      data.resume_content.length > 0 || Boolean(data.structured_sections),
+    { message: "Resume content or structured sections are required" },
+  );
+
+export const enhancedStructuredSectionsOutputSchema = z.object({
+  summary: z.string().optional(),
+  experience: z
+    .array(
+      z.object({
+        id: z.string(),
+        description: z.string(),
+      }),
+    )
+    .optional()
+    .default([]),
+  education: z
+    .array(
+      z.object({
+        id: z.string(),
+        details: z.string(),
+      }),
+    )
+    .optional()
+    .default([]),
+  projects: z
+    .array(
+      z.object({
+        id: z.string(),
+        description: z.string(),
+      }),
+    )
+    .optional()
+    .default([]),
 });
 
 export const enhancedResumeOutputSchema = z.object({
   enhanced_content: z.string().min(1),
+  enhanced_sections: enhancedStructuredSectionsOutputSchema.optional(),
   improvements_made: z.array(z.string()).default([]),
   suggestions: z.array(z.string()).default([]),
   word_count: z.object({

@@ -27,7 +27,18 @@ export async function POST(req: Request) {
     if ("errorResponse" in bodyResult) return bodyResult.errorResponse;
 
     const { systemInstruction, prompt } = buildEnhanceResumePrompt(bodyResult.data);
-    const originalWords = bodyResult.data.resume_content
+    const structured = bodyResult.data.structured_sections;
+    const originalText = structured
+      ? [
+          structured.summary,
+          ...structured.experience.map((e) => e.description),
+          ...structured.education.map((e) => e.details),
+          ...structured.projects.map((p) => p.description),
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : bodyResult.data.resume_content;
+    const originalWords = originalText
       .trim()
       .split(/\s+/)
       .filter(Boolean).length;
@@ -36,15 +47,44 @@ export async function POST(req: Request) {
       systemInstruction,
       prompt,
       schema: enhancedResumeOutputSchema,
-      temperature: 0.6,
+      temperature: 0.5,
       preprocess: (raw) => {
         if (!raw || typeof raw !== "object") return raw;
         const obj = raw as Record<string, unknown>;
-        const enhancedText =
-          typeof obj.enhanced_content === "string" ? obj.enhanced_content : "";
-        const enhancedWords = enhancedText.trim().split(/\s+/).filter(Boolean).length;
+        const sections = obj.enhanced_sections as
+          | {
+              summary?: string;
+              experience?: Array<{ description?: string }>;
+              education?: Array<{ details?: string }>;
+              projects?: Array<{ description?: string }>;
+            }
+          | undefined;
+
+        const enhancedText = sections
+          ? [
+              sections.summary || "",
+              ...(sections.experience || []).map((e) => e.description || ""),
+              ...(sections.education || []).map((e) => e.details || ""),
+              ...(sections.projects || []).map((p) => p.description || ""),
+            ]
+              .filter(Boolean)
+              .join(" ")
+          : typeof obj.enhanced_content === "string"
+            ? obj.enhanced_content
+            : "";
+
+        const enhancedWords = enhancedText
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean).length;
+
         return {
           ...obj,
+          enhanced_content:
+            typeof obj.enhanced_content === "string" &&
+            obj.enhanced_content.trim().length > 0
+              ? obj.enhanced_content
+              : enhancedText || "Resume enhanced successfully.",
           word_count: {
             original: originalWords,
             enhanced: enhancedWords,

@@ -17,20 +17,90 @@ export function buildEnhanceResumePrompt(input: EnhanceResumeInput) {
     ? `Target Industry: ${input.target_industry}`
     : "Target Industry: General industry";
 
+  if (input.structured_sections) {
+    const serialized = JSON.stringify(input.structured_sections, null, 2);
+    const originalText = [
+      input.structured_sections.summary,
+      ...input.structured_sections.experience.map((e) => e.description),
+      ...input.structured_sections.education.map((e) => e.details),
+      ...input.structured_sections.projects.map((p) => p.description),
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const originalWordCount = originalText
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean).length;
+
+    return {
+      systemInstruction: `You are an expert executive resume writer and ATS optimization specialist.
+Always respond with strictly valid JSON matching the exact schema requested.
+Never invent fictional degrees, companies, titles, or fake metrics; only strengthen framing, clarity, action verbs, and ATS alignment of the provided content.`,
+      prompt: `Enhance each provided resume section for ATS compatibility, clarity, and measurable impact.
+
+CONTEXT:
+- ${roleContext}
+- ${industryContext}
+- Original word count: ${originalWordCount}
+
+STRUCTURED RESUME INPUT (preserve exact IDs):
+${serialized}
+
+REQUIREMENTS:
+1. Enhance "summary" into a punchy 2-4 sentence executive summary (leave empty string if input summary is empty).
+2. For each experience item, preserve its exact "id" and rewrite "description" using crisp bullet points (each starting with "• ") and strong action verbs. Leave empty string if input description is empty.
+3. For each education item, preserve its exact "id" and polish "details" if present (empty string if empty).
+4. For each project item, preserve its exact "id" and rewrite "description" with clear impact-driven bullets (each starting with "• "). Leave empty string if empty.
+5. Set "enhanced_content" to a brief plain-text summary of the enhanced resume.
+6. Do NOT fabricate employers, dates, credentials, or fake numbers.
+7. Provide 3-6 specific "improvements_made" and 3-5 actionable "suggestions".
+8. Score readability on a 1 to 10 numeric scale for both original and enhanced versions.
+
+Return ONLY a JSON object with this exact shape:
+{
+  "enhanced_content": "string",
+  "enhanced_sections": {
+    "summary": "string",
+    "experience": [{ "id": "string", "description": "string" }],
+    "education": [{ "id": "string", "details": "string" }],
+    "projects": [{ "id": "string", "description": "string" }]
+  },
+  "improvements_made": ["string"],
+  "suggestions": ["string"],
+  "word_count": { "original": number, "enhanced": number },
+  "readability_score": { "original": number, "enhanced": number }
+}`,
+    };
+  }
+
   const originalWordCount = input.resume_content
     .trim()
     .split(/\s+/)
     .filter(Boolean).length;
 
+  const sectionGuidance: Record<string, string> = {
+    summary:
+      "Rewrite as a concise, high-impact 2-4 sentence professional summary highlighting strengths and value.",
+    experience:
+      "Rewrite as crisp, ATS-friendly resume bullet points (each starting with '• ') led by strong action verbs.",
+    project:
+      "Rewrite as 2-4 crisp impact-focused bullet points (each starting with '• ') highlighting architecture, technologies, and outcomes.",
+    education:
+      "Polish academic highlights, honors, and coursework concisely.",
+    full: "Polish clarity, action verbs, and ATS alignment while preserving structure.",
+  };
+
   return {
     systemInstruction: `You are an expert executive resume writer and ATS optimization specialist.
 Always respond with strictly valid JSON matching the exact schema requested.
 Never invent fictional degrees, companies, titles, or fake metrics; only strengthen framing, clarity, impact verbs, and ATS alignment of the provided content.`,
-    prompt: `Enhance the following resume content for ATS compatibility, clarity, and impact.
+    prompt: `Enhance the following resume ${input.section_type} content for ATS compatibility, clarity, and impact.
 
 CONTEXT:
 - ${roleContext}
 - ${industryContext}
+- Section Type: ${input.section_type}
+- Guidance: ${sectionGuidance[input.section_type] || sectionGuidance.summary}
 - Original word count: ${originalWordCount}
 
 RESUME CONTENT:
@@ -40,7 +110,7 @@ ${input.resume_content}
 
 REQUIREMENTS:
 1. Replace weak verbs with strong, accurate action verbs.
-2. Eliminate filler and improve clarity while preserving all original section headers and structure.
+2. Eliminate filler and improve clarity.
 3. Do NOT fabricate employers, dates, or credentials.
 4. Provide specific improvements_made and actionable suggestions.
 5. Score readability on a 1 to 10 numeric scale for both original and enhanced versions.

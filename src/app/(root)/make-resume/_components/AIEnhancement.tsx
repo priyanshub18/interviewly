@@ -1,275 +1,215 @@
+"use client";
+
 import React from "react";
-import { Sparkles, RefreshCw, Wand2, Lightbulb, CheckCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  Lightbulb,
+  Loader2,
+  RotateCcw,
+  Sparkles,
+  Wand2,
+} from "lucide-react";
+import { EnhancementResult } from "../types";
+import { SectionHeader } from "./FormPrimitives";
+
+interface AIEnhancementProps {
+  enhanceSummary: () => void;
+  enhanceEntireResume: () => void;
+  enhancingKey: string | null;
+  enhancementResults: EnhancementResult | null;
+  canUndo: boolean;
+  onUndo: () => void;
+}
 
 const AIEnhancement = ({
   enhanceSummary,
   enhanceEntireResume,
-  isEnhancing,
-  isEnhancingAll,
+  enhancingKey,
   enhancementResults,
-}: {
-  enhanceSummary: () => void;
-  enhanceEntireResume: () => void;
-  isEnhancing: boolean;
-  isEnhancingAll: boolean;
-  enhancementResults: any;
-}) => (
-  <div className="space-y-8">
-    <div className="text-center">
-      <h3 className="text-2xl font-bold text-blue-400 flex items-center justify-center gap-3 mb-4">
-        <Sparkles className="w-6 h-6" />
-        AI-Powered Resume Enhancement
-      </h3>
-      <p className="text-gray-300 max-w-2xl mx-auto">
-        Use advanced AI to improve your resume content, make it more
-        compelling, and optimize it for Applicant Tracking Systems (ATS).
-      </p>
-    </div>
+  canUndo,
+  onUndo,
+}: AIEnhancementProps) => {
+  const isSummaryLoading = enhancingKey === "summary";
+  const isFullLoading = enhancingKey === "full";
+  const isAnyLoading = Boolean(enhancingKey);
 
-    {/* Enhancement Options */}
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-      {/* Summary Enhancement */}
-      <div className="p-6 bg-white/5 backdrop-blur-sm border border-blue-600/30 rounded-lg">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="p-2 bg-blue-600/20 rounded-lg">
-            <Sparkles className="w-5 h-5 text-blue-400" />
-          </div>
-          <div>
-            <h4 className="text-lg font-semibold text-white">
-              Summary Enhancement
-            </h4>
-            <p className="text-sm text-gray-400">
-              Improve your professional summary
-            </p>
-          </div>
-        </div>
-        <p className="text-sm text-gray-300 mb-4">
-          Transform your summary with stronger action verbs, better structure,
-          and more impactful language.
-        </p>
-        <button
-          onClick={enhanceSummary}
-          disabled={isEnhancing}
-          className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-blue-600/20 border border-blue-600/40 rounded-lg text-blue-400 hover:bg-blue-600 hover:text-white transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed font-medium"
-        >
-          {isEnhancing ? (
-            <RefreshCw className="w-4 h-4 animate-spin" />
-          ) : (
-            <Sparkles className="w-4 h-4" />
-          )}
-          {isEnhancing ? "Enhancing..." : "Enhance Summary"}
-        </button>
-      </div>
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        title="AI Polish & ATS Optimization"
+        description="Upgrade weak phrasing into action-verb bullets without losing your structure or fabricating facts."
+        action={
+          canUndo ? (
+            <button
+              type="button"
+              onClick={onUndo}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Undo Last AI Edit
+            </button>
+          ) : undefined
+        }
+      />
 
-      {/* Full Resume Enhancement */}
-      <div className="p-6 bg-white/5 backdrop-blur-sm border border-blue-600/30 rounded-lg">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="p-2 bg-green-600/20 rounded-lg">
-            <Wand2 className="w-5 h-5 text-green-400" />
-          </div>
-          <div>
-            <h4 className="text-lg font-semibold text-white">
-              Full Resume Enhancement
-            </h4>
-            <p className="text-sm text-gray-400">
-              Enhance your entire resume
-            </p>
-          </div>
-        </div>
-        <p className="text-sm text-gray-300 mb-4">
-          Get comprehensive improvements across all sections with ATS
-          optimization and professional language.
-        </p>
-        <button
-          onClick={enhanceEntireResume}
-          disabled={isEnhancingAll}
-          className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-green-600/20 border border-green-600/40 rounded-lg text-green-400 hover:bg-green-600 hover:text-white transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed font-medium"
-        >
-          {isEnhancingAll ? (
-            <RefreshCw className="w-4 h-4 animate-spin" />
-          ) : (
-            <Wand2 className="w-4 h-4" />
-          )}
-          {isEnhancingAll ? "Enhancing..." : "Enhance Full Resume"}
-        </button>
-      </div>
-    </div>
-
-    {/* Features List */}
-    <div className="p-6 bg-white/5 backdrop-blur-sm border border-blue-600/30 rounded-lg">
-      <h4 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-        <Sparkles className="w-5 h-5 text-blue-400" />
-        What AI Enhancement Includes
-      </h4>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="flex items-start gap-3">
-          <div className="w-2 h-2 bg-blue-400 rounded-full mt-2 flex-shrink-0"></div>
-          <div>
-            <h5 className="text-sm font-medium text-white">
-              Strong Action Verbs
-            </h5>
-            <p className="text-xs text-gray-400">
-              Replace weak verbs with impactful alternatives
-            </p>
-          </div>
-        </div>
-        <div className="flex items-start gap-3">
-          <div className="w-2 h-2 bg-blue-400 rounded-full mt-2 flex-shrink-0"></div>
-          <div>
-            <h5 className="text-sm font-medium text-white">
-              ATS Optimization
-            </h5>
-            <p className="text-xs text-gray-400">
-              Improve keyword matching and readability
-            </p>
-          </div>
-        </div>
-        <div className="flex items-start gap-3">
-          <div className="w-2 h-2 bg-blue-400 rounded-full mt-2 flex-shrink-0"></div>
-          <div>
-            <h5 className="text-sm font-medium text-white">
-              Professional Language
-            </h5>
-            <p className="text-xs text-gray-400">
-              Use industry-standard terminology
-            </p>
-          </div>
-        </div>
-        <div className="flex items-start gap-3">
-          <div className="w-2 h-2 bg-blue-400 rounded-full mt-2 flex-shrink-0"></div>
-          <div>
-            <h5 className="text-sm font-medium text-white">
-              Content Structure
-            </h5>
-            <p className="text-xs text-gray-400">
-              Improve clarity and eliminate redundancy
-            </p>
-          </div>
-        </div>
-        <div className="flex items-start gap-3">
-          <div className="w-2 h-2 bg-blue-400 rounded-full mt-2 flex-shrink-0"></div>
-          <div>
-            <h5 className="text-sm font-medium text-white">
-              Quantifiable Achievements
-            </h5>
-            <p className="text-xs text-gray-400">
-              Add metrics and measurable results
-            </p>
-          </div>
-        </div>
-        <div className="flex items-start gap-3">
-          <div className="w-2 h-2 bg-blue-400 rounded-full mt-2 flex-shrink-0"></div>
-          <div>
-            <h5 className="text-sm font-medium text-white">
-              Grammar & Spelling
-            </h5>
-            <p className="text-xs text-gray-400">
-              Ensure perfect language and punctuation
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    {/* Tips */}
-    <div className="p-6 bg-gradient-to-r from-blue-600/10 to-purple-600/10 border border-blue-600/30 rounded-lg">
-      <h4 className="text-lg font-semibold text-white mb-3 flex items-center gap-2">
-        <Lightbulb className="w-5 h-5 text-yellow-400" />
-        Pro Tips for Best Results
-      </h4>
-      <div className="space-y-2 text-sm text-gray-300">
-        <p>
-          • Add specific details about your achievements and responsibilities
-        </p>
-        <p>• Include relevant keywords from the job description</p>
-        <p>
-          • Keep your content honest and authentic - AI enhances, doesn&apos;t
-          fabricate
-        </p>
-        <p>• Review and customize the enhanced content to match your voice</p>
-        <p>
-          • Use the enhancement as a starting point, then personalize further
-        </p>
-      </div>
-    </div>
-
-    {/* Enhancement Results */}
-    {enhancementResults && (
-      <div className="p-6 bg-gradient-to-r from-green-600/10 to-blue-600/10 border border-green-600/30 rounded-lg">
-        <h4 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-          <CheckCircle className="w-5 h-5 text-green-400" />
-          Last Enhancement Results
-        </h4>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="rounded-xl border border-border bg-card/60 p-5 flex flex-col justify-between gap-4">
           <div className="space-y-2">
-            <h5 className="text-sm font-medium text-white">Word Count</h5>
-            <div className="flex items-center gap-2 text-sm">
-              <span className="text-gray-400">
-                Original: {enhancementResults.word_count.original}
-              </span>
-              <span className="text-green-400">→</span>
-              <span className="text-white">
-                {enhancementResults.word_count.enhanced}
-              </span>
+            <div className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <h3 className="text-sm font-semibold text-foreground">
+              Enhance Summary
+            </h3>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Rewrites your professional summary to align with your target role
+              and industry keywords.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={enhanceSummary}
+            disabled={isAnyLoading}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white py-2.5 px-4 text-xs font-semibold transition-colors disabled:opacity-50"
+          >
+            {isSummaryLoading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Sparkles className="w-4 h-4" />
+            )}
+            {isSummaryLoading ? "Enhancing Summary..." : "Enhance Summary"}
+          </button>
+        </div>
+
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-2">
+            <div className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+              <Wand2 className="w-4 h-4" />
+            </div>
+            <h3 className="text-sm font-semibold text-foreground">
+              Full Structured Polish
+            </h3>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Polishes your summary, every experience role, education details,
+              and project bullets cleanly in one pass.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={enhanceEntireResume}
+            disabled={isAnyLoading}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 px-4 text-xs font-semibold transition-colors disabled:opacity-50"
+          >
+            {isFullLoading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Wand2 className="w-4 h-4" />
+            )}
+            {isFullLoading ? "Polishing Full Resume..." : "Enhance Full Resume"}
+          </button>
+        </div>
+      </div>
+
+      {enhancementResults ? (
+        <div className="rounded-xl border border-emerald-500/30 bg-card p-5 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+              <h4 className="text-sm font-semibold text-foreground">
+                Latest Report — {enhancementResults.label || "Resume"}
+              </h4>
+            </div>
+            <span className="text-[11px] text-muted-foreground">
+              Updated at {enhancementResults.timestamp}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-lg bg-muted/50 p-3">
+              <p className="text-[11px] text-muted-foreground">Word Count</p>
+              <p className="text-sm font-semibold text-foreground mt-1">
+                {enhancementResults.word_count.original} →{" "}
+                <span className="text-blue-600 dark:text-blue-400">
+                  {enhancementResults.word_count.enhanced}
+                </span>
+              </p>
+            </div>
+            <div className="rounded-lg bg-muted/50 p-3">
+              <p className="text-[11px] text-muted-foreground">
+                ATS Readability
+              </p>
+              <p className="text-sm font-semibold text-foreground mt-1">
+                {enhancementResults.readability_score.original}/10 →{" "}
+                <span className="text-emerald-600 dark:text-emerald-400">
+                  {enhancementResults.readability_score.enhanced}/10
+                </span>
+              </p>
             </div>
           </div>
-          <div className="space-y-2">
-            <h5 className="text-sm font-medium text-white">
-              Readability Score
-            </h5>
-            <div className="flex items-center gap-2 text-sm">
-              <span className="text-gray-400">
-                Original: {enhancementResults.readability_score.original}/10
-              </span>
-              <span className="text-green-400">→</span>
-              <span className="text-white">
-                {enhancementResults.readability_score.enhanced}/10
-              </span>
-            </div>
-          </div>
-        </div>
 
-        <div className="space-y-4">
-          <div>
-            <h5 className="text-sm font-medium text-white mb-2">
-              Improvements Made:
-            </h5>
-            <ul className="space-y-1">
-              {enhancementResults.improvements_made.map(
-                (improvement, index) => (
+          {enhancementResults.improvements_made.length > 0 && (
+            <div className="space-y-2">
+              <h5 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Improvements Applied
+              </h5>
+              <ul className="space-y-1.5">
+                {enhancementResults.improvements_made.map((item, idx) => (
                   <li
-                    key={index}
-                    className="text-sm text-gray-300 flex items-start gap-2"
+                    key={idx}
+                    className="text-xs text-foreground flex items-start gap-2"
                   >
-                    <span className="w-1.5 h-1.5 bg-green-400 rounded-full mt-2 flex-shrink-0"></span>
-                    {improvement}
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
+                    <span>{item}</span>
                   </li>
-                ),
-              )}
-            </ul>
-          </div>
+                ))}
+              </ul>
+            </div>
+          )}
 
-          <div>
-            <h5 className="text-sm font-medium text-white mb-2">
-              Suggestions:
-            </h5>
-            <ul className="space-y-1">
-              {enhancementResults.suggestions.map((suggestion, index) => (
-                <li
-                  key={index}
-                  className="text-sm text-gray-300 flex items-start gap-2"
-                >
-                  <span className="w-1.5 h-1.5 bg-blue-400 rounded-full mt-2 flex-shrink-0"></span>
-                  {suggestion}
-                </li>
-              ))}
-            </ul>
-          </div>
+          {enhancementResults.suggestions.length > 0 && (
+            <div className="space-y-2">
+              <h5 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Next Suggestions
+              </h5>
+              <ul className="space-y-1.5">
+                {enhancementResults.suggestions.map((item, idx) => (
+                  <li
+                    key={idx}
+                    className="text-xs text-muted-foreground flex items-start gap-2"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500 mt-1.5 shrink-0" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
-      </div>
-    )}
-  </div>
-);
+      ) : (
+        <div className="rounded-xl border border-border bg-muted/20 p-5 space-y-2.5">
+          <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <Lightbulb className="w-4 h-4 text-amber-500" />
+            <span>Tips for Stronger ATS Results</span>
+          </div>
+          <ul className="text-xs text-muted-foreground space-y-1.5 list-disc pl-4">
+            <li>
+              Fill in your <strong>Professional Title</strong> and{" "}
+              <strong>Target Industry</strong> in Personal Info so AI tailors
+              keywords accurately.
+            </li>
+            <li>
+              You can also polish individual <strong>Experience</strong> or{" "}
+              <strong>Project</strong> entries directly inside those tabs.
+            </li>
+            <li>
+              Every AI edit saves an automatic snapshot so you can undo with one
+              click.
+            </li>
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+};
 
 export default AIEnhancement;
