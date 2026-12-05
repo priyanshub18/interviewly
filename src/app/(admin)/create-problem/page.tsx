@@ -135,17 +135,25 @@ export default function LeetCodeProblemFetcher() {
     setProblem(null);
 
     try {
-      const res = await axios.post("/api/generate-questions", {
-        problem_number: problemNumber,
-        problem_description: problemName,
-      });
+      const res = await axios.post(
+        "/api/generate-questions",
+        {
+          problem_number: problemNumber,
+          problem_description: problemName,
+        },
+        { timeout: 60_000 },
+      );
       const data = await res.data;
       //console.log(data);
       setFetching(false);
       setProblem(data);
     } catch (e) {
       setFetching(false);
-      toast.error("Failed to fetch problem. Please try again.");
+      const message =
+        axios.isAxiosError(e) && typeof e.response?.data?.error === "string"
+          ? e.response.data.error
+          : "Failed to fetch problem. Please try again.";
+      toast.error(message);
       return;
     }
   };

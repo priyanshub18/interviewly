@@ -1,5 +1,8 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 
+export const maxDuration = 60;
+export const dynamic = "force-dynamic";
+
 // Define interfaces for the response
 interface Example {
   input: string;

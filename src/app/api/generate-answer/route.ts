@@ -1,5 +1,8 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 
+export const maxDuration = 60;
+export const dynamic = "force-dynamic";
+
 function extractJSON(input: string | object): any {
   try {
     if (typeof input === "object") return input;
