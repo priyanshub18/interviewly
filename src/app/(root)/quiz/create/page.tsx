@@ -1,35 +1,24 @@
 "use client";
-import { useState, useEffect, useRef } from "react";
-import { motion , AnimatePresence } from "framer-motion";
+
+import { useState, useEffect, useRef, useCallback } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   ChevronRight,
   BookOpen,
   Timer,
-  Award,
-  AlignLeft,
-  CheckCircle,
+  CheckCircle2,
   XCircle,
-  Moon,
-  Sun,
-  Lightbulb,
-  Play,
-  ChevronLeft,
-  Brain,
-  Smile,
-  LineChart,
+  Sparkles,
   Zap,
   Clock,
-  Lock,
-  BarChart,
   AlertCircle,
-  PlusCircle,
-  User,
-  Sparkles,
-  Target,
-  Settings,
-  FileText,
+  ArrowLeft,
+  Trophy,
+  SlidersHorizontal,
+  Layers,
+  Flame,
+  Gauge,
 } from "lucide-react";
-import { useTheme } from "next-themes";
 import toast from "react-hot-toast";
 import QuizLoader from "./_components/QuizLoader";
 import axios from "axios";
@@ -39,63 +28,80 @@ import { useMutation } from "convex/react";
 import { api } from "../../../../../convex/_generated/api";
 import { useSavingToast } from "./_components/useSavingToast";
 import { useRouter } from "next/navigation";
-
 import ResultsScreen from "./_components/ResultsScreen";
+
+const POPULAR_TOPICS = [
+  "JavaScript Promises & Async",
+  "React Hooks & Rendering",
+  "Data Structures & Algorithms",
+  "System Design Basics",
+  "TypeScript Types & Generics",
+  "SQL & Database Indexing",
+  "Node.js Event Loop",
+  "Docker & Kubernetes",
+];
+
+const QUESTION_COUNT_PRESETS = [5, 8, 10, 15, 20];
+
+function getTimeLimitForDifficulty(difficulty: string): number {
+  if (difficulty === "easy") return 15;
+  if (difficulty === "hard") return 35;
+  return 25;
+}
 
 export default function QuizUI() {
   const { user } = useUser();
-  const [answerTrackingData, setAnswerTrackingData] = useState([]);
-  const [questionStartTime, setQuestionStartTime] = useState(Date.now());
-  const [currentStep, setCurrentStep] = useState(0);
+  const router = useRouter();
   const [quizConfig, setQuizConfig] = useState({
     topic: "",
-    difficulty: "",
-    questionType: "",
+    difficulty: "medium",
+    questionType: "multiple-choice",
     numberOfQuestions: 5,
-    timePerQuestion: 45,
+    timePerQuestion: 25,
     description: "",
-    tags: [],
   });
   const [quizStarted, setQuizStarted] = useState(false);
   const [currentQuestion, setCurrentQuestion] = useState(0);
-  const [selectedAnswer, setSelectedAnswer] = useState(null);
+  const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
   const [showResult, setShowResult] = useState(false);
-  const [darkMode, setDarkMode] = useState(true);
-  const [timeLeft, setTimeLeft] = useState(45); // Default time per question
+  const [timeLeft, setTimeLeft] = useState(25);
   const [isSaving, setIsSaving] = useState(false);
-  const [savedQuizData, setSavedQuizData] = useState(null);
   const [quizFinished, setQuizFinished] = useState(false);
-  const [quizResults, setQuizResults] = useState({
+  const [quizResults, setQuizResults] = useState<{
+    score: number;
+    totalTime: number;
+    questionTimes: number[];
+    answers: Array<{
+      questionIndex: number;
+      selectedAnswer: number | null;
+      isCorrect: boolean;
+      timeTaken: number;
+    } | null>;
+  }>({
     score: 0,
     totalTime: 0,
     questionTimes: [],
     answers: [],
   });
-  const [questionData, setQuestionData] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [saveSuccess, SetSaveSuccess] = useState(false);
-  const timerRef = useRef(null);
-  const questionStartTimeRef = useRef(null);
-  const { theme, setTheme } = useTheme();
-  const [demoQuestions, setDemoQuestions] = useState([
-    {
-      question: "What is the capital of France?",
-      options: ["London", "Berlin", "Paris", "Madrid"],
-      correct: 2,
-    },
-  ]);
-
-  // Add this function to calculate time spent
-  const calculateTimeSpent = () => {
-    const endTime = Date.now();
-    const timeSpentInSeconds = Math.round((endTime - questionStartTime) / 1000);
-    const minutes = Math.floor(timeSpentInSeconds / 60);
-    const seconds = timeSpentInSeconds % 60;
-    return `${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`;
-  };
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const questionStartTimeRef = useRef<number>(Date.now());
+  const [demoQuestions, setDemoQuestions] = useState<
+    Array<{ question: string; options: string[]; correct: number }>
+  >([]);
 
   const addToDB = useMutation(api.quizzes.saveQuizRecord);
   const { startSaving, endSaving } = useSavingToast();
+
+  const maxQuestionTime = getTimeLimitForDifficulty(quizConfig.difficulty);
+
+  const formatTime = (seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+  };
+
   const saveQuizToDB = async () => {
     try {
       setIsSaving(true);
@@ -111,19 +117,20 @@ export default function QuizUI() {
       ).length;
 
       const scorePercentage = Math.round(
-        (correctAnswers / demoQuestions.length) * 100,
+        (correctAnswers / Math.max(1, demoQuestions.length)) * 100,
       );
       const totalTimeFormatted = formatTime(quizResults.totalTime);
 
-      let badges = [];
+      let badges: string[] = [];
 
       if (scorePercentage >= 90) badges.push("Expert");
       else if (scorePercentage >= 75) badges.push("Proficient");
       else if (scorePercentage >= 50) badges.push("Intermediate");
       else badges.push("Beginner");
 
-      if (quizResults.totalTime / demoQuestions.length < 15)
+      if (quizResults.totalTime / Math.max(1, demoQuestions.length) < 15) {
         badges.push("Speed Demon");
+      }
       if (correctAnswers === demoQuestions.length) badges.push("Perfect Score");
       if (quizConfig.difficulty === "hard") badges.push("Challenger");
 
@@ -147,7 +154,9 @@ export default function QuizUI() {
         quizId: `quiz-${Date.now()}`,
         title: `${quizConfig.topic} Quiz`,
         category: quizConfig.topic,
-        description: `A ${quizConfig.difficulty} level quiz on ${quizConfig.topic} with ${demoQuestions.length} questions`,
+        description:
+          quizConfig.description.trim() ||
+          `A ${quizConfig.difficulty} level quiz on ${quizConfig.topic} with ${demoQuestions.length} questions`,
         totalQuestions: demoQuestions.length,
         attempts: 1,
         attemptsHistory: [
@@ -185,9 +194,11 @@ export default function QuizUI() {
 
       badges = [
         ...badges,
-        ...(res.data.badges?.map((b: { title?: string } | string) =>
-          typeof b === "string" ? b : b.title || "",
-        ).filter(Boolean) || []),
+        ...(res.data.badges
+          ?.map((b: { title?: string } | string) =>
+            typeof b === "string" ? b : b.title || "",
+          )
+          .filter(Boolean) || []),
       ];
 
       const quizRecord = {
@@ -207,58 +218,38 @@ export default function QuizUI() {
         recommendedResources,
       };
 
-      const dbres = await addToDB(quizRecord);
-      setSavedQuizData(quizRecord);
+      await addToDB(quizRecord);
       setIsSaving(false);
-      SetSaveSuccess(true);
+      setSaveSuccess(true);
       endSaving(true);
       return quizRecord;
     } catch (error) {
       console.error("Error saving quiz results:", error);
       toast.error("Failed to save quiz results");
       setIsSaving(false);
-      SetSaveSuccess(false);
+      setSaveSuccess(false);
       endSaving(false);
       return null;
     }
   };
-  useEffect(() => {
-    setDarkMode(theme === "dark");
-  }, [theme]);
-
-  const toggleTheme = () => {
-    setTheme(darkMode ? "light" : "dark");
-    setDarkMode(!darkMode);
-  };
-  const router = useRouter();
-
-  const difficulties = ["easy", "medium", "hard"];
-  const questionTypes = ["multiple-choice", "true-false"];
 
   const handleTimeUpRef = useRef<() => void>(() => {});
+  const handleSelectAnswerRef = useRef<(idx: number) => void>(() => {});
+  const handleNextQuestionRef = useRef<() => void>(() => {});
 
-  // Initialize timer when question changes
+  // Question countdown timer
   useEffect(() => {
-    if (quizStarted && !quizFinished) {
-      // Set time per question based on difficulty
-      let timeLimit = quizConfig.timePerQuestion;
-      if (quizConfig.difficulty === "easy") timeLimit = 15;
-      if (quizConfig.difficulty === "medium") timeLimit = 25;
-      if (quizConfig.difficulty === "hard") timeLimit = 35;
-
+    if (quizStarted && !quizFinished && demoQuestions.length > 0) {
+      const timeLimit = getTimeLimitForDifficulty(quizConfig.difficulty);
       setTimeLeft(timeLimit);
-
       questionStartTimeRef.current = Date.now();
 
-      // Clear any existing timer
       if (timerRef.current) clearInterval(timerRef.current);
 
-      // Start new timer
       timerRef.current = setInterval(() => {
         setTimeLeft((prevTime) => {
           if (prevTime <= 1) {
-            // Time's up - auto-select no answer and move to next
-            clearInterval(timerRef.current);
+            if (timerRef.current) clearInterval(timerRef.current);
             handleTimeUpRef.current();
             return 0;
           }
@@ -270,86 +261,154 @@ export default function QuizUI() {
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [
-    currentQuestion,
-    quizStarted,
-    quizFinished,
-    quizConfig.difficulty,
-    quizConfig.timePerQuestion,
-  ]);
+  }, [currentQuestion, quizStarted, quizFinished, quizConfig.difficulty, demoQuestions.length]);
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, []);
+  const handleNextQuestion = () => {
+    if (currentQuestion < demoQuestions.length - 1) {
+      setCurrentQuestion((q) => q + 1);
+      setSelectedAnswer(null);
+      setShowResult(false);
+    } else {
+      void saveQuizToDB();
+      setQuizFinished(true);
+    }
+  };
+  handleNextQuestionRef.current = handleNextQuestion;
 
   const handleTimeUp = () => {
     const timeSpent = Math.floor(
       (Date.now() - questionStartTimeRef.current) / 1000,
     );
-    const updatedResults = { ...quizResults };
-    updatedResults.questionTimes[currentQuestion] = timeSpent;
-    updatedResults.totalTime += timeSpent;
-
-    updatedResults.answers[currentQuestion] = {
-      questionIndex: currentQuestion,
-      selectedAnswer: null,
-      isCorrect: false,
-      timeTaken: timeSpent,
-    };
-
-    setQuizResults(updatedResults);
+    setQuizResults((prev) => {
+      const nextTimes = [...prev.questionTimes];
+      const nextAnswers = [...prev.answers];
+      nextTimes[currentQuestion] = timeSpent;
+      nextAnswers[currentQuestion] = {
+        questionIndex: currentQuestion,
+        selectedAnswer: null,
+        isCorrect: false,
+        timeTaken: timeSpent,
+      };
+      return {
+        ...prev,
+        totalTime: prev.totalTime + timeSpent,
+        questionTimes: nextTimes,
+        answers: nextAnswers,
+      };
+    });
 
     setShowResult(true);
     setTimeout(() => {
-      handleNextQuestion();
+      handleNextQuestionRef.current();
     }, 1500);
   };
   handleTimeUpRef.current = handleTimeUp;
+
+  const handleSelectAnswer = useCallback(
+    (index: number) => {
+      if (showResult || !demoQuestions[currentQuestion]) return;
+      if (timerRef.current) clearInterval(timerRef.current);
+
+      const timeSpent = Math.floor(
+        (Date.now() - questionStartTimeRef.current) / 1000,
+      );
+      const isCorrect = index === demoQuestions[currentQuestion].correct;
+
+      setQuizResults((prev) => {
+        const nextTimes = [...prev.questionTimes];
+        const nextAnswers = [...prev.answers];
+        nextTimes[currentQuestion] = timeSpent;
+        nextAnswers[currentQuestion] = {
+          questionIndex: currentQuestion,
+          selectedAnswer: index,
+          isCorrect,
+          timeTaken: timeSpent,
+        };
+        return {
+          score: prev.score + (isCorrect ? 1 : 0),
+          totalTime: prev.totalTime + timeSpent,
+          questionTimes: nextTimes,
+          answers: nextAnswers,
+        };
+      });
+
+      setSelectedAnswer(index);
+      setShowResult(true);
+    },
+    [showResult, demoQuestions, currentQuestion],
+  );
+  handleSelectAnswerRef.current = handleSelectAnswer;
+
+  // Keyboard shortcuts during live quiz (1-4 / A-D to answer, Enter for next)
+  useEffect(() => {
+    if (!quizStarted || quizFinished || isLoading) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const currentQ = demoQuestions[currentQuestion];
+      if (!currentQ) return;
+
+      if (!showResult) {
+        const key = e.key.toLowerCase();
+        const numMap: Record<string, number> = {
+          "1": 0,
+          "2": 1,
+          "3": 2,
+          "4": 3,
+          a: 0,
+          b: 1,
+          c: 2,
+          d: 3,
+        };
+        if (key in numMap && numMap[key] < currentQ.options.length) {
+          e.preventDefault();
+          handleSelectAnswerRef.current(numMap[key]);
+        }
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        handleNextQuestionRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [quizStarted, quizFinished, isLoading, showResult, currentQuestion, demoQuestions]);
+
   const generateQuiz = async () => {
-    if (
-      !quizConfig.topic.trim() ||
-      !quizConfig.difficulty ||
-      !quizConfig.questionType ||
-      quizConfig.numberOfQuestions < 3
-    ) {
-      toast.error("Please fill in all fields");
+    if (!quizConfig.topic.trim()) {
+      toast.error("Please enter a quiz topic");
       return;
     }
 
+    const perQTime = getTimeLimitForDifficulty(quizConfig.difficulty);
     setIsLoading(true);
-    toast.success("Generating quiz...");
 
     try {
       const res = await axios.post("/api/generate-quiz", {
-        topic: quizConfig.topic,
+        topic: quizConfig.topic.trim(),
         difficulty: quizConfig.difficulty,
         question_type: quizConfig.questionType,
         number_of_questions: quizConfig.numberOfQuestions,
-        time_per_question: quizConfig.timePerQuestion,
+        time_per_question: perQTime,
       });
 
       if (res.data.error) {
         toast.error(res.data.error);
-        setIsLoading(false);
         return;
       }
 
-      const data = await res.data;
-      console.log("Quiz data:", data);
-
+      const data = res.data;
       if (Array.isArray(data) && data.length > 0) {
         setDemoQuestions(data);
-        setQuizStarted(true);
-
-        // Initialize quiz results
+        setCurrentQuestion(0);
+        setSelectedAnswer(null);
+        setShowResult(false);
+        setQuizFinished(false);
+        setSaveSuccess(false);
         setQuizResults({
           score: 0,
           totalTime: 0,
           questionTimes: Array(data.length).fill(0),
           answers: Array(data.length).fill(null),
         });
+        setQuizStarted(true);
       } else {
         toast.error("Failed to generate valid quiz questions");
       }
@@ -360,102 +419,6 @@ export default function QuizUI() {
       setIsLoading(false);
     }
   };
-  const handleNextStep = () => {
-    if (currentStep < 2) {
-      setCurrentStep(currentStep + 1);
-    } else {
-      // Validate all fields before generating quiz
-      if (
-        !quizConfig.topic.trim() ||
-        !quizConfig.difficulty ||
-        !quizConfig.questionType ||
-        quizConfig.numberOfQuestions < 3
-      ) {
-        toast.error("Please fill in all fields to generate a quiz");
-        return;
-      }
-
-      generateQuiz();
-    }
-  };
-
-  const handlePrevStep = () => {
-    if (currentStep > 0) {
-      setCurrentStep(currentStep - 1);
-    }
-  };
-
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setQuizConfig({
-      ...quizConfig,
-      [name]: value,
-    });
-  };
-
-  const handleSelectAnswer = (index) => {
-    if (showResult) return;
-    clearInterval(timerRef.current);
-
-    // Record time spent on this question
-    const timeSpent = Math.floor(
-      (Date.now() - questionStartTimeRef.current) / 1000,
-    );
-
-    // Update quiz results
-    const updatedResults = { ...quizResults };
-    updatedResults.questionTimes[currentQuestion] = timeSpent;
-    updatedResults.totalTime += timeSpent;
-
-    const isCorrect = index === demoQuestions[currentQuestion].correct;
-    if (isCorrect) {
-      updatedResults.score += 1;
-    }
-
-    updatedResults.answers[currentQuestion] = {
-      questionIndex: currentQuestion,
-      selectedAnswer: index,
-      isCorrect,
-      timeTaken: timeSpent,
-    };
-
-    setQuizResults(updatedResults);
-    setSelectedAnswer(index);
-    const currentQ = demoQuestions[currentQuestion];
-    const trackingData = {
-      id: `q${currentQuestion + 1}`,
-      question: currentQ.question,
-      yourAnswer: currentQ.options[index],
-      correctAnswer: currentQ.options[currentQ.correct],
-      isCorrect: index === currentQ.correct,
-      timeSpent: timeSpent,
-    };
-
-    setAnswerTrackingData((prevData) => [...prevData, trackingData]);
-    setSelectedAnswer(index);
-    setShowResult(true);
-  };
-
-  const handleNextQuestion = () => {
-    if (currentQuestion < demoQuestions.length - 1) {
-      setCurrentQuestion(currentQuestion + 1);
-      setSelectedAnswer(null);
-      setShowResult(false);
-      setTimeLeft(quizConfig.timePerQuestion);
-      setQuestionStartTime(Date.now()); // Add this line to reset timer
-    } else {
-      // Quiz is complete
-      console.log("Quiz completed! Final data:", answerTrackingData);
-      saveQuizToDB();
-      setQuizFinished(true);
-      // You could navigate to a results page here or show a summary
-    }
-  };
-  const formatTime = (seconds) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
-  };
 
   const resetQuiz = () => {
     setQuizFinished(false);
@@ -463,391 +426,20 @@ export default function QuizUI() {
     setCurrentQuestion(0);
     setSelectedAnswer(null);
     setShowResult(false);
-    setCurrentStep(0);
+    setSaveSuccess(false);
     setQuizResults({
       score: 0,
       totalTime: 0,
       questionTimes: [],
       answers: [],
     });
-    setQuizConfig({
-      topic: "",
-      difficulty: "medium",
-      questionType: "multiple-choice",
-      numberOfQuestions: 5,
-      timePerQuestion: 45,
-      description: "",
-      tags: [],
-    });
   };
 
-  // Container animation
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    visible: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.3,
-      },
-    },
-  };
-
-  // Timeline step animation
-  const timelineStepVariants = {
-    hidden: { scale: 0.8, opacity: 0 },
-    visible: { scale: 1, opacity: 1 },
-  };
-
-  // Card animation
-  const cardVariants = {
-    hidden: { y: 20, opacity: 0 },
-    visible: {
-      y: 0,
-      opacity: 1,
-      transition: {
-        type: "spring" as const,
-        stiffness: 100,
-      },
-    },
-  };
-
-  const setupSteps = [
-    {
-      title: "Quiz Details",
-      icon: <FileText className="w-6 h-6" />,
-      content: (
-        <div className="space-y-8">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-          >
-            <label className="block text-white font-semibold mb-4 text-lg">
-              Quiz Topic
-            </label>
-            <div className="relative group">
-              <input
-                type="text"
-                name="topic"
-                value={quizConfig.topic}
-                onChange={handleChange}
-                placeholder="e.g. JavaScript Promises, Python Data Structures, React Hooks"
-                className="w-full p-5 pl-14 rounded-2xl bg-gray-900/50 border border-gray-800 text-white placeholder-gray-400 text-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent transition-all duration-300 backdrop-blur-sm hover:bg-gray-900/70"
-              />
-              <BookOpen className="absolute left-5 top-5 w-6 h-6 text-blue-600 group-focus-within:text-blue-400 transition-colors" />
-              <div className="absolute inset-0 rounded-2xl bg-gradient-to-r from-blue-600/20 to-purple-600/20 opacity-0 group-hover:opacity-100 transition-opacity duration-300 -z-10" />
-            </div>
-            <p className="text-gray-400 mt-3 text-sm">
-              Be specific for better questions (e.g. &quot;JavaScript Promises&quot;
-              instead of just &quot;JavaScript&quot;)
-            </p>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 }}
-          >
-            <label className="block text-white font-semibold mb-4 text-lg">
-              Description{" "}
-              <span className="text-gray-400 font-normal">(Optional)</span>
-            </label>
-            <div className="relative group">
-              <textarea
-                name="description"
-                value={quizConfig.description}
-                onChange={handleChange}
-                placeholder="Add a brief description of what this quiz will cover..."
-                rows={4}
-                className="w-full p-5 rounded-2xl bg-gray-900/50 border border-gray-800 text-white placeholder-gray-400 resize-none focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent transition-all duration-300 backdrop-blur-sm hover:bg-gray-900/70"
-              />
-              <div className="absolute inset-0 rounded-2xl bg-gradient-to-r from-blue-600/20 to-purple-600/20 opacity-0 group-hover:opacity-100 transition-opacity duration-300 -z-10" />
-            </div>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.3 }}
-          >
-            <label className="block text-white font-semibold mb-4 text-lg">
-              Tags <span className="text-gray-400 font-normal">(Optional)</span>
-            </label>
-            <div className="flex flex-wrap gap-3">
-              {["Beginner", "Advanced", "Interview", "Practice", "Theory"].map(
-                (tag) => (
-                  <motion.button
-                    key={tag}
-                    type="button"
-                    whileHover={{ scale: 1.05 }}
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => {
-                      const newTags = quizConfig.tags.includes(tag)
-                        ? quizConfig.tags.filter((t) => t !== tag)
-                        : [...quizConfig.tags, tag];
-                      setQuizConfig({ ...quizConfig, tags: newTags });
-                    }}
-                    className={`px-6 py-3 rounded-full text-sm font-medium transition-all duration-300 ${
-                      quizConfig.tags.includes(tag)
-                        ? "bg-blue-600 text-white shadow-lg shadow-blue-600/25"
-                        : "bg-gray-900/50 text-gray-300 border border-gray-800 hover:bg-gray-800 hover:border-gray-700"
-                    }`}
-                  >
-                    {tag}
-                  </motion.button>
-                ),
-              )}
-            </div>
-          </motion.div>
-        </div>
-      ),
-    },
-    {
-      title: "Difficulty & Type",
-      icon: <Target className="w-6 h-6" />,
-      content: (
-        <div className="space-y-10">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-          >
-            <label className="block text-white font-semibold mb-6 text-lg">
-              Difficulty Level
-            </label>
-            <div className="grid grid-cols-3 gap-6">
-              {difficulties.map((diff, index) => (
-                <motion.button
-                  key={diff}
-                  whileHover={{ scale: 1.05, y: -5 }}
-                  whileTap={{ scale: 0.95 }}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.2 + index * 0.1 }}
-                  className={`p-8 rounded-2xl font-medium transition-all duration-300 relative overflow-hidden ${
-                    quizConfig.difficulty === diff
-                      ? "bg-blue-600 text-white shadow-2xl shadow-blue-600/30"
-                      : "bg-gray-900/50 text-gray-300 border border-gray-800 hover:bg-gray-800 hover:border-gray-700"
-                  }`}
-                  onClick={() =>
-                    setQuizConfig({ ...quizConfig, difficulty: diff })
-                  }
-                >
-                  <div className="flex flex-col items-center relative z-10">
-                    {diff === "easy" && <Smile className="w-8 h-8 mb-3" />}
-                    {diff === "medium" && (
-                      <LineChart className="w-8 h-8 mb-3" />
-                    )}
-                    {diff === "hard" && <Zap className="w-8 h-8 mb-3" />}
-                    <span className="text-xl font-bold capitalize">{diff}</span>
-                    <span className="text-sm opacity-80 mt-1">
-                      {diff === "easy" && "15s per question"}
-                      {diff === "medium" && "25s per question"}
-                      {diff === "hard" && "35s per question"}
-                    </span>
-                  </div>
-                  {quizConfig.difficulty === diff && (
-                    <motion.div
-                      initial={{ scale: 0, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      className="absolute inset-0 bg-gradient-to-r from-blue-600 to-blue-700 rounded-2xl -z-10"
-                    />
-                  )}
-                </motion.button>
-              ))}
-            </div>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.4 }}
-          >
-            <label className="block text-white font-semibold mb-6 text-lg">
-              Question Format
-            </label>
-            <div className="space-y-4">
-              {questionTypes.map((type, index) => (
-                <motion.button
-                  key={type}
-                  whileHover={{ scale: 1.02, x: 10 }}
-                  whileTap={{ scale: 0.98 }}
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: 0.5 + index * 0.1 }}
-                  className={`w-full p-6 rounded-2xl font-medium text-left flex items-center transition-all duration-300 relative overflow-hidden ${
-                    quizConfig.questionType === type
-                      ? "bg-blue-600 text-white shadow-xl shadow-blue-600/20"
-                      : "bg-gray-900/50 text-gray-300 border border-gray-800 hover:bg-gray-800 hover:border-gray-700"
-                  }`}
-                  onClick={() =>
-                    setQuizConfig({ ...quizConfig, questionType: type })
-                  }
-                >
-                  <div
-                    className={`w-6 h-6 mr-6 rounded-full border-2 flex items-center justify-center transition-all ${
-                      quizConfig.questionType === type
-                        ? "border-white"
-                        : "border-gray-600"
-                    }`}
-                  >
-                    <AnimatePresence>
-                      {quizConfig.questionType === type && (
-                        <motion.div
-                          initial={{ scale: 0 }}
-                          animate={{ scale: 1 }}
-                          exit={{ scale: 0 }}
-                          className="w-3 h-3 rounded-full bg-white"
-                        />
-                      )}
-                    </AnimatePresence>
-                  </div>
-                  <div className="flex-1">
-                    <div className="text-xl font-bold mb-1">
-                      {type
-                        .split("-")
-                        .map(
-                          (word) =>
-                            word.charAt(0).toUpperCase() + word.slice(1),
-                        )
-                        .join(" ")}
-                    </div>
-                    <div
-                      className={`text-sm ${
-                        quizConfig.questionType === type
-                          ? "text-blue-100"
-                          : "text-gray-400"
-                      }`}
-                    >
-                      {type === "multiple-choice" &&
-                        "Select the correct answer from given options"}
-                      {type === "true-false" &&
-                        "Determine whether statements are true or false"}
-                    </div>
-                  </div>
-                </motion.button>
-              ))}
-            </div>
-          </motion.div>
-        </div>
-      ),
-    },
-    {
-      title: "Quiz Settings",
-      icon: <Settings className="w-6 h-6" />,
-      content: (
-        <div className="space-y-10">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-          >
-            <label className="block text-white font-semibold mb-6 text-lg">
-              Number of Questions
-              <span className="text-blue-400 font-bold ml-2">
-                ({quizConfig.numberOfQuestions})
-              </span>
-            </label>
-
-            <div className="relative p-6 rounded-2xl bg-gray-900/50 border border-gray-800">
-              <input
-                type="range"
-                name="numberOfQuestions"
-                min="3"
-                max="20"
-                value={quizConfig.numberOfQuestions}
-                onChange={handleChange}
-                className="w-full h-4 rounded-full appearance-none cursor-pointer focus:outline-none slider"
-                style={{
-                  background: `linear-gradient(to right, #2563eb 0%, #2563eb ${(quizConfig.numberOfQuestions - 3) * (100 / 17)}%, #374151 ${(quizConfig.numberOfQuestions - 3) * (100 / 17)}%, #374151 100%)`,
-                }}
-              />
-              <div className="flex justify-between text-gray-400 text-sm font-medium mt-4">
-                <span>3</span>
-                <span>10</span>
-                <span>20</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-6 mt-8">
-              {[
-                {
-                  label: "Quick",
-                  range: "3-5",
-                  active: quizConfig.numberOfQuestions <= 5,
-                },
-                {
-                  label: "Standard",
-                  range: "6-12",
-                  active:
-                    quizConfig.numberOfQuestions > 5 &&
-                    quizConfig.numberOfQuestions <= 12,
-                },
-                {
-                  label: "Extended",
-                  range: "13-20",
-                  active: quizConfig.numberOfQuestions > 12,
-                },
-              ].map((item, index) => (
-                <motion.div
-                  key={item.label}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.2 + index * 0.1 }}
-                  className={`p-6 rounded-2xl border transition-all duration-300 flex flex-col items-center ${
-                    item.active
-                      ? "bg-blue-600 border-blue-500 shadow-lg shadow-blue-600/25"
-                      : "bg-gray-900/50 border-gray-800"
-                  }`}
-                >
-                  <Clock
-                    className={`w-8 h-8 mb-3 ${item.active ? "text-white" : "text-blue-400"}`}
-                  />
-                  <span
-                    className={`text-sm font-medium ${item.active ? "text-blue-100" : "text-gray-400"}`}
-                  >
-                    {item.label}
-                  </span>
-                  <span
-                    className={`font-bold text-lg ${item.active ? "text-white" : "text-gray-200"}`}
-                  >
-                    {item.range}
-                  </span>
-                </motion.div>
-              ))}
-            </div>
-
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 0.5 }}
-              className="mt-6 p-4 rounded-xl bg-blue-600/10 border border-blue-600/20"
-            >
-              <p className="text-blue-200 text-sm text-center">
-                <Clock className="w-4 h-4 inline mr-2" />
-                Estimated time:{" "}
-                {Math.round(
-                  quizConfig.numberOfQuestions *
-                    (quizConfig.difficulty === "easy"
-                      ? 0.25
-                      : quizConfig.difficulty === "medium"
-                        ? 0.42
-                        : 0.58),
-                )}{" "}
-                minutes
-              </p>
-            </motion.div>
-          </motion.div>
-        </div>
-      ),
-    },
-  ];
+  if (isLoading) return <QuizLoader />;
 
   if (quizFinished) {
     return (
-      <div
-        className={`min-h-screen  px-4 sm:px-6 lg:px-8 transition-colors duration-300 ${darkMode ? "" : ""} mt-16`}
-      >
+      <div className="min-h-screen bg-gray-50 dark:bg-gray-950 px-4 sm:px-6 lg:px-8 pt-20 pb-12">
         <ResultsScreen
           quizResults={quizResults}
           demoQuestions={demoQuestions}
@@ -860,424 +452,572 @@ export default function QuizUI() {
     );
   }
 
-  if (!quizStarted && !isLoading) {
+  // ==========================================
+  // 1. SLEEK SINGLE-SCREEN QUIZ MAKER
+  // ==========================================
+  if (!quizStarted) {
+    const estMinutes = Math.max(
+      1,
+      Math.round((quizConfig.numberOfQuestions * maxQuestionTime) / 60),
+    );
+
     return (
-      <div className={`min-h-screen transition-colors duration-300 mt-16`}>
-        {/* Theme toggle */}
-       
-        <div className="max-w-6xl mx-auto px-4 py-12 sm:px-6 lg:px-8">
-          {/* Header styled like flashcard page */}
-          <div className="relative flex flex-col items-center justify-center mb-12 mt-4">
-            {/* Premium Badge */}
-            <motion.div
-              className="inline-flex items-center gap-3 bg-black/80 border border-blue-600/40 rounded-full px-6 py-3 mb-6 backdrop-blur-xl shadow-lg shadow-blue-600/10"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1, duration: 0.6 }}
+      <div className="min-h-screen bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 pt-24 pb-16 px-4 sm:px-6">
+        <div className="max-w-4xl mx-auto space-y-6">
+          {/* Top nav + Header */}
+          <div className="flex items-center justify-between">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => router.push("/quiz/view")}
+              className="gap-1.5"
             >
-              <div className="relative">
-                <Sparkles size={18} className="text-blue-400" />
-                <div className="absolute inset-0 animate-ping">
-                  <Sparkles size={18} className="text-blue-400 opacity-20" />
-                </div>
-              </div>
-              <span className="text-sm text-blue-300 font-semibold tracking-wide">
-                AI-Powered Quiz Creation
-              </span>
-              <div className="w-2 h-2 bg-blue-600 rounded-full animate-pulse" />
-            </motion.div>
+              <ArrowLeft className="h-4 w-4" />
+              My Quizzes
+            </Button>
 
-            {/* Premium Title */}
-            <motion.h1
-              className="text-4xl md:text-7xl font-black bg-gradient-to-r from-white via-blue-400 to-blue-600 bg-clip-text text-transparent mb-4 leading-tight tracking-tight text-center"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2, duration: 0.8 }}
-            >
-              Create Your{" "}
-              <span className="bg-clip-text text-transparent bg-gradient-to-r from-blue-600 to-blue-400">
-                Perfect Quiz
-              </span>
-            </motion.h1>
-
-            {/* Subtitle */}
-            <motion.p
-              className="text-lg md:text-xl text-blue-300 mb-2 leading-relaxed max-w-2xl text-center"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 0.4, duration: 0.8 }}
-            >
-              Generate customized quizzes with AI to test your knowledge and
-              prepare for interviews.
-            </motion.p>
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/70">
+              <Sparkles className="h-3.5 w-3.5" />
+              AI Quiz Studio
+            </span>
           </div>
 
-          {/* Setup timeline */}
-          <motion.div
-            variants={containerVariants}
-            initial="hidden"
-            animate="visible"
-            className="mb-8"
-          >
-            <div className="relative flex items-center justify-between mb-8 px-2">
-              {setupSteps.map((step, index) => (
-                <motion.div
-                  key={index}
-                  className="flex flex-col items-center relative z-10"
-                  variants={timelineStepVariants}
+          <div className="text-center space-y-2 pb-2">
+            <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-gray-900 dark:text-white">
+              Build a Practice{" "}
+              <span className="bg-gradient-to-r from-blue-600 to-indigo-500 bg-clip-text text-transparent">
+                Quiz
+              </span>
+            </h1>
+            <p className="text-sm sm:text-base text-gray-600 dark:text-gray-400 max-w-xl mx-auto">
+              Pick any technical topic, calibrate difficulty and length, and
+              launch a timed assessment in seconds.
+            </p>
+          </div>
+
+          {/* Main Studio Card */}
+          <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-sm overflow-hidden">
+            <div className="p-6 sm:p-8 space-y-7">
+              {/* Topic Input + Quick Suggestions */}
+              <div className="space-y-3">
+                <label
+                  htmlFor="quiz-topic"
+                  className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2"
                 >
-                  <div
-                    className={`w-12 h-12 rounded-full flex items-center justify-center ${
-                      index <= currentStep
-                        ? "bg-gradient-to-r from-blue-500 to-indigo-600 shadow-md"
-                        : darkMode
-                          ? "bg-gray-700"
-                          : "bg-white border border-gray-200"
-                    }`}
-                  >
-                    <div
-                      className={`${
-                        index <= currentStep
-                          ? "text-white"
-                          : darkMode
-                            ? "text-gray-400"
-                            : "text-gray-400"
-                      }`}
-                    >
-                      {step.icon}
-                    </div>
+                  <BookOpen className="h-4 w-4 text-blue-500" />
+                  Quiz Topic <span className="text-red-500">*</span>
+                </label>
+
+                <input
+                  id="quiz-topic"
+                  type="text"
+                  value={quizConfig.topic}
+                  onChange={(e) =>
+                    setQuizConfig((prev) => ({ ...prev, topic: e.target.value }))
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && quizConfig.topic.trim()) {
+                      e.preventDefault();
+                      void generateQuiz();
+                    }
+                  }}
+                  placeholder="e.g. React Hooks, System Design Caching, Python Generators, SQL Joins..."
+                  className="w-full px-4 py-3.5 rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-300 dark:border-gray-700 text-gray-900 dark:text-white placeholder-gray-400 text-base focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
+                />
+
+                <div className="flex flex-wrap gap-2">
+                  {POPULAR_TOPICS.map((topic) => {
+                    const active = quizConfig.topic === topic;
+                    return (
+                      <button
+                        key={topic}
+                        type="button"
+                        onClick={() =>
+                          setQuizConfig((prev) => ({ ...prev, topic }))
+                        }
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                          active
+                            ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                            : "bg-gray-50 dark:bg-gray-800/70 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-blue-400"
+                        }`}
+                      >
+                        {topic}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Difficulty & Format Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2 border-t border-gray-100 dark:border-gray-800">
+                {/* Difficulty */}
+                <div className="space-y-3">
+                  <label className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2">
+                    <Gauge className="h-4 w-4 text-blue-500" />
+                    Difficulty
+                  </label>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {[
+                      {
+                        id: "easy",
+                        label: "Easy",
+                        time: "15s/q",
+                        icon: Sparkles,
+                        accent: "emerald",
+                      },
+                      {
+                        id: "medium",
+                        label: "Medium",
+                        time: "25s/q",
+                        icon: Flame,
+                        accent: "blue",
+                      },
+                      {
+                        id: "hard",
+                        label: "Hard",
+                        time: "35s/q",
+                        icon: Zap,
+                        accent: "amber",
+                      },
+                    ].map((diff) => {
+                      const Icon = diff.icon;
+                      const selected = quizConfig.difficulty === diff.id;
+                      return (
+                        <button
+                          key={diff.id}
+                          type="button"
+                          onClick={() =>
+                            setQuizConfig((prev) => ({
+                              ...prev,
+                              difficulty: diff.id,
+                              timePerQuestion: getTimeLimitForDifficulty(
+                                diff.id,
+                              ),
+                            }))
+                          }
+                          className={`p-3 rounded-xl border text-center transition-all flex flex-col items-center gap-1 ${
+                            selected
+                              ? "bg-blue-600 text-white border-blue-600 shadow-md shadow-blue-600/20"
+                              : "bg-gray-50 dark:bg-gray-800/60 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-blue-400"
+                          }`}
+                        >
+                          <Icon className="h-4 w-4" />
+                          <span className="text-sm font-bold">{diff.label}</span>
+                          <span
+                            className={`text-[11px] ${
+                              selected ? "text-blue-100" : "text-gray-400"
+                            }`}
+                          >
+                            {diff.time}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
-                  <span
-                    className={`text-sm mt-2 font-medium ${
-                      index <= currentStep
-                        ? darkMode
-                          ? "text-blue-400"
-                          : "text-blue-600"
-                        : darkMode
-                          ? "text-gray-500"
-                          : "text-gray-500"
-                    }`}
-                  >
-                    {step.title}
+                </div>
+
+                {/* Format */}
+                <div className="space-y-3">
+                  <label className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2">
+                    <Layers className="h-4 w-4 text-blue-500" />
+                    Question Format
+                  </label>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {[
+                      {
+                        id: "multiple-choice",
+                        title: "Multiple Choice",
+                        desc: "4 options (A–D)",
+                      },
+                      {
+                        id: "true-false",
+                        title: "True / False",
+                        desc: "Fast concept check",
+                      },
+                    ].map((fmt) => {
+                      const selected = quizConfig.questionType === fmt.id;
+                      return (
+                        <button
+                          key={fmt.id}
+                          type="button"
+                          onClick={() =>
+                            setQuizConfig((prev) => ({
+                              ...prev,
+                              questionType: fmt.id,
+                            }))
+                          }
+                          className={`p-3 rounded-xl border text-left transition-all ${
+                            selected
+                              ? "bg-blue-600 text-white border-blue-600 shadow-md shadow-blue-600/20"
+                              : "bg-gray-50 dark:bg-gray-800/60 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-blue-400"
+                          }`}
+                        >
+                          <div className="text-sm font-bold">{fmt.title}</div>
+                          <div
+                            className={`text-[11px] mt-0.5 ${
+                              selected ? "text-blue-100" : "text-gray-400"
+                            }`}
+                          >
+                            {fmt.desc}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Number of Questions */}
+              <div className="space-y-3 pt-2 border-t border-gray-100 dark:border-gray-800">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2">
+                    <SlidersHorizontal className="h-4 w-4 text-blue-500" />
+                    Number of Questions
+                  </label>
+
+                  <div className="flex items-center gap-1.5">
+                    {QUESTION_COUNT_PRESETS.map((count) => (
+                      <button
+                        key={count}
+                        type="button"
+                        onClick={() =>
+                          setQuizConfig((prev) => ({
+                            ...prev,
+                            numberOfQuestions: count,
+                          }))
+                        }
+                        className={`px-2.5 py-1 rounded-md text-xs font-bold border transition-colors ${
+                          quizConfig.numberOfQuestions === count
+                            ? "bg-blue-600 text-white border-blue-600"
+                            : "bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-blue-400"
+                        }`}
+                      >
+                        {count}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4">
+                  <input
+                    type="range"
+                    min={3}
+                    max={20}
+                    value={quizConfig.numberOfQuestions}
+                    onChange={(e) =>
+                      setQuizConfig((prev) => ({
+                        ...prev,
+                        numberOfQuestions: Number(e.target.value),
+                      }))
+                    }
+                    className="flex-1 accent-blue-600 cursor-pointer"
+                  />
+                  <span className="w-20 text-right text-sm font-bold text-blue-600 dark:text-blue-400">
+                    {quizConfig.numberOfQuestions} Qs
                   </span>
-                </motion.div>
-              ))}
+                </div>
+              </div>
 
-              {/* Progress line */}
-              <div
-                className={`absolute top-6 left-0 h-0.5 ${
-                  darkMode ? "bg-gray-700" : "bg-gray-200"
-                } w-full -z-10`}
-              ></div>
-              <div
-                className={`absolute top-6 left-0 h-0.5 bg-gradient-to-r from-blue-500 to-indigo-600 -z-10 transition-all duration-300`}
-                style={{
-                  width: `${(currentStep / (setupSteps.length - 1)) * 100}%`,
-                }}
-              ></div>
+              {/* Optional Focus Notes */}
+              <div className="space-y-2 pt-2 border-t border-gray-100 dark:border-gray-800">
+                <label
+                  htmlFor="quiz-desc"
+                  className="text-sm font-semibold text-gray-900 dark:text-white"
+                >
+                  Focus Note{" "}
+                  <span className="text-xs font-normal text-gray-400">
+                    (optional)
+                  </span>
+                </label>
+                <input
+                  id="quiz-desc"
+                  type="text"
+                  value={quizConfig.description}
+                  onChange={(e) =>
+                    setQuizConfig((prev) => ({
+                      ...prev,
+                      description: e.target.value,
+                    }))
+                  }
+                  placeholder="e.g. Focus on edge cases and real production debugging scenarios"
+                  className="w-full px-4 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-700 text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
             </div>
-          </motion.div>
 
-          {/* Current step content */}
-          <motion.div
-            key={currentStep}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            transition={{ duration: 0.3 }}
-            className="mb-12"
-          >
-            <motion.div
-              variants={cardVariants}
-              className={`rounded-2xl p-8 ${
-                darkMode
-                  ? "bg-black "
-                  : "bg-white shadow-xl"
-              }`}
-            >
-              {setupSteps[currentStep].content}
-            </motion.div>
-          </motion.div>
+            {/* Footer Action Bar */}
+            <div className="px-6 sm:px-8 py-4 bg-gray-50 dark:bg-gray-950/70 border-t border-gray-200 dark:border-gray-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <Clock className="h-3.5 w-3.5 text-blue-500" />~{estMinutes}{" "}
+                  min total
+                </span>
+                <span>•</span>
+                <span className="capitalize">
+                  {quizConfig.difficulty} ({maxQuestionTime}s / question)
+                </span>
+                <span>•</span>
+                <span className="capitalize">
+                  {quizConfig.questionType.replace("-", " ")}
+                </span>
+              </div>
 
-          {/* Navigation buttons */}
-          <div className="flex justify-between">
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={handlePrevStep}
-              disabled={currentStep === 0}
-              className={`px-6 py-3 rounded-xl flex items-center font-medium ${
-                currentStep === 0
-                  ? darkMode
-                    ? "bg-gray-800 text-gray-600 cursor-not-allowed"
-                    : "bg-gray-100 text-gray-400 cursor-not-allowed"
-                  : darkMode
-                    ? "bg-gray-700 text-gray-300 hover:bg-gray-600"
-                    : "bg-white text-gray-700 border border-gray-200 shadow-sm hover:shadow"
-              }`}
-            >
-              <ChevronLeft className="w-5 h-5 mr-2" />
-              Back
-            </motion.button>
-
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={handleNextStep}
-              className={`px-8 py-3 rounded-xl flex items-center font-medium ${
-                currentStep === setupSteps.length - 1
-                  ? "bg-gradient-to-r from-green-500 to-emerald-600 text-white shadow-lg"
-                  : "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg"
-              }`}
-            >
-              {currentStep === setupSteps.length - 1 ? "Generate Quiz" : "Next"}
-              <ChevronRight className="w-5 h-5 ml-2" />
-            </motion.button>
+              <Button
+                type="button"
+                size="lg"
+                disabled={!quizConfig.topic.trim()}
+                onClick={() => void generateQuiz()}
+                className="bg-blue-600 hover:bg-blue-700 text-white px-7 shadow-md shadow-blue-600/20"
+              >
+                <Sparkles className="h-4 w-4 mr-2" />
+                Generate &amp; Start Quiz
+                <ChevronRight className="h-4 w-4 ml-1" />
+              </Button>
+            </div>
           </div>
         </div>
       </div>
     );
   }
-  if (isLoading) return <QuizLoader />;
-  // Quiz in progress
+
+  // ==========================================
+  // 2. FOCUSED LIVE QUIZ RUNNER INTERFACE
+  // ==========================================
+  const currentQ = demoQuestions[currentQuestion];
+  if (!currentQ) return null;
+
+  const timerPercent = Math.max(
+    0,
+    Math.min(100, (timeLeft / maxQuestionTime) * 100),
+  );
+  const isLowTime = timeLeft <= 5;
+  const isWarnTime = timeLeft > 5 && timeLeft <= 10;
 
   return (
-    <div
-      className={`min-h-screen py-12 px-4 sm:px-6 lg:px-8 transition-colors duration-300 ${
-        darkMode ? "" : ""
-      } mt-16`}
-    >
-      <div className="max-w-3xl mx-auto mb-6">
-        <div
-          className={`flex justify-between items-center p-4 rounded-xl ${
-            darkMode ? "bg-gray-800" : "bg-white shadow-md"
-          }`}
-        >
-          <div className="flex items-center">
-            <div
-              className={`w-10 h-10 rounded-full flex items-center justify-center mr-3 ${
-                darkMode ? "bg-gray-700" : "bg-blue-100"
-              }`}
-            >
-              <Lightbulb
-                className={`w-5 h-5 ${
-                  darkMode ? "text-blue-400" : "text-blue-600"
-                }`}
-              />
-            </div>
-            <div>
-              <div
-                className={`text-sm ${darkMode ? "text-gray-400" : "text-gray-500"}`}
-              >
-                Question {currentQuestion + 1}/{demoQuestions.length}
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 pt-24 pb-16 px-4 sm:px-6">
+      <div className="max-w-3xl mx-auto space-y-5">
+        {/* Top Assessment HUD */}
+        <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-4 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300">
+                  {quizConfig.difficulty}
+                </span>
+                <span className="text-xs text-gray-500 dark:text-gray-400">
+                  Question {currentQuestion + 1} of {demoQuestions.length}
+                </span>
               </div>
+              <h1 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white truncate mt-0.5">
+                {quizConfig.topic} Quiz
+              </h1>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              {/* Live Score Pill */}
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+                <Trophy className="h-3.5 w-3.5" />
+                {quizResults.score}/{demoQuestions.length}
+              </div>
+
+              {/* Countdown Timer Pill */}
               <div
-                className={`font-medium ${darkMode ? "text-white" : "text-gray-800"}`}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-mono text-sm font-bold border transition-colors ${
+                  isLowTime
+                    ? "bg-red-50 dark:bg-red-950/50 border-red-300 dark:border-red-800 text-red-600 dark:text-red-400 animate-pulse"
+                    : isWarnTime
+                      ? "bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800 text-amber-600 dark:text-amber-400"
+                      : "bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-100"
+                }`}
               >
-                {quizConfig.topic || "General Knowledge"} Quiz
+                <Timer className="h-4 w-4" />
+                {formatTime(timeLeft)}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center">
-            <div className={`mr-2 ${timeLeft <= 10 ? "animate-pulse" : ""}`}>
-              <Timer
-                className={`w-5 h-5 ${
-                  timeLeft <= 10
-                    ? "text-red-500"
-                    : darkMode
-                      ? "text-blue-400"
-                      : "text-blue-500"
-                }`}
-              />
-            </div>
+          {/* Accurate Countdown Progress Bar */}
+          <div className="h-1.5 w-full bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden">
             <div
-              className={`font-mono font-medium ${
-                timeLeft <= 10
-                  ? "text-red-500"
-                  : darkMode
-                    ? "text-white"
-                    : "text-gray-800"
+              className={`h-full rounded-full transition-all duration-1000 ease-linear ${
+                isLowTime
+                  ? "bg-red-500"
+                  : isWarnTime
+                    ? "bg-amber-500"
+                    : "bg-blue-600"
               }`}
-            >
-              {formatTime(timeLeft)}
-            </div>
+              style={{ width: `${timerPercent}%` }}
+            />
+          </div>
+
+          {/* Question Stepper Dots */}
+          <div className="flex items-center gap-1.5 pt-0.5">
+            {demoQuestions.map((_, idx) => {
+              const ans = quizResults.answers[idx];
+              const isCurrent = idx === currentQuestion;
+              let color = "bg-gray-200 dark:bg-gray-800";
+              if (ans) {
+                color = ans.isCorrect ? "bg-emerald-500" : "bg-red-500";
+              } else if (isCurrent) {
+                color = "bg-blue-500";
+              }
+              return (
+                <div
+                  key={idx}
+                  className={`h-1.5 flex-1 rounded-full transition-all ${color} ${
+                    isCurrent ? "ring-2 ring-blue-400/40" : ""
+                  }`}
+                />
+              );
+            })}
           </div>
         </div>
 
-        <div className="w-full bg-gray-300 h-1.5 rounded-full mt-2 overflow-hidden">
-          <div
-            className={`h-full ${
-              timeLeft <= 10 ? "bg-red-500" : "bg-blue-500"
-            } transition-all duration-1000 ease-linear`}
-            style={{
-              width: `${(timeLeft / quizConfig.timePerQuestion) * 100}%`,
-            }}
-          ></div>
-        </div>
-      </div>
-
-      <div className="max-w-3xl mx-auto mb-12">
-        <motion.div
-          key={currentQuestion}
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.3 }}
-          className={`rounded-2xl p-6 mb-8 ${
-            darkMode
-              ? "bg-gray-800 shadow-md shadow-gray-900/60"
-              : "bg-white shadow-xl"
-          }`}
-        >
-          <h2
-            className={`text-xl font-bold mb-6 ${
-              darkMode ? "text-white" : "text-gray-800"
-            }`}
+        {/* Question Card */}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={currentQuestion}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            transition={{ duration: 0.2 }}
+            className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-6 sm:p-8 shadow-sm space-y-6"
           >
-            {demoQuestions[currentQuestion].question}
-          </h2>
+            <h2 className="text-lg sm:text-2xl font-bold text-gray-900 dark:text-white leading-snug">
+              {currentQ.question}
+            </h2>
 
-          <div className="space-y-4">
-            {demoQuestions[currentQuestion].options.map((option, index) => (
-              <motion.button
-                key={index}
-                whileHover={{ scale: 1.01 }}
-                whileTap={{ scale: 0.99 }}
-                disabled={showResult}
-                onClick={() => handleSelectAnswer(index)}
-                className={`w-full p-4 rounded-xl font-medium text-left transition-all duration-200 ${
-                  showResult && index === demoQuestions[currentQuestion].correct
-                    ? "bg-gradient-to-r from-green-500 to-emerald-600 text-white shadow-lg"
-                    : showResult && selectedAnswer === index
-                      ? "bg-gradient-to-r from-red-500 to-red-600 text-white shadow-lg"
-                      : selectedAnswer === index
-                        ? "bg-gradient-to-r from-blue-500 to-indigo-600 text-white shadow-lg"
-                        : darkMode
-                          ? "bg-gray-700 text-gray-300 border border-gray-600 hover:bg-gray-600"
-                          : "bg-white text-gray-700 border border-gray-200 shadow-sm hover:shadow"
+            {/* Options */}
+            <div className="space-y-3">
+              {currentQ.options.map((option, index) => {
+                const letter = ["A", "B", "C", "D", "E", "F"][index] ?? index + 1;
+                const isCorrectOption = index === currentQ.correct;
+                const isSelected = selectedAnswer === index;
+
+                let cardStyle =
+                  "bg-gray-50 dark:bg-gray-950/70 border-gray-200 dark:border-gray-800 text-gray-800 dark:text-gray-100 hover:border-blue-500 hover:bg-blue-50/50 dark:hover:bg-blue-950/30";
+                let badgeStyle =
+                  "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700";
+
+                if (showResult && isCorrectOption) {
+                  cardStyle =
+                    "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-900 dark:text-emerald-100";
+                  badgeStyle =
+                    "bg-emerald-500 text-white border-emerald-500";
+                } else if (showResult && isSelected && !isCorrectOption) {
+                  cardStyle =
+                    "bg-red-50 dark:bg-red-950/40 border-red-500 text-red-900 dark:text-red-100";
+                  badgeStyle = "bg-red-500 text-white border-red-500";
+                } else if (showResult) {
+                  cardStyle =
+                    "bg-gray-50/50 dark:bg-gray-950/40 border-gray-200/60 dark:border-gray-800/60 text-gray-400 dark:text-gray-500 opacity-70";
+                }
+
+                return (
+                  <button
+                    key={index}
+                    type="button"
+                    disabled={showResult}
+                    onClick={() => handleSelectAnswer(index)}
+                    className={`w-full p-4 rounded-xl border text-left transition-all flex items-center gap-3.5 ${cardStyle} ${
+                      showResult ? "cursor-default" : "cursor-pointer"
+                    }`}
+                  >
+                    <span
+                      className={`w-8 h-8 rounded-lg border text-xs font-bold flex items-center justify-center shrink-0 transition-colors ${badgeStyle}`}
+                    >
+                      {letter}
+                    </span>
+
+                    <span className="flex-1 text-sm sm:text-base font-medium leading-snug">
+                      {option}
+                    </span>
+
+                    {showResult && isCorrectOption && (
+                      <CheckCircle2 className="h-5 w-5 text-emerald-500 shrink-0" />
+                    )}
+                    {showResult && isSelected && !isCorrectOption && (
+                      <XCircle className="h-5 w-5 text-red-500 shrink-0" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Instant Feedback Banner */}
+            {showResult && (
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                className={`p-4 rounded-xl border flex items-start gap-3 ${
+                  selectedAnswer === currentQ.correct
+                    ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/70"
+                    : "bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-800/70"
                 }`}
               >
-                <div className="flex items-center">
-                  <div
-                    className={`w-6 h-6 mr-3 rounded-full flex items-center justify-center border-2 ${
-                      showResult &&
-                      index === demoQuestions[currentQuestion].correct
-                        ? "border-white"
-                        : showResult && selectedAnswer === index
-                          ? "border-white"
-                          : selectedAnswer === index
-                            ? "border-white"
-                            : darkMode
-                              ? "border-gray-500"
-                              : "border-gray-400"
-                    }`}
-                  >
-                    {showResult &&
-                      index === demoQuestions[currentQuestion].correct && (
-                        <CheckCircle className="w-4 h-4 text-white" />
-                      )}
-                    {showResult &&
-                      selectedAnswer === index &&
-                      index !== demoQuestions[currentQuestion].correct && (
-                        <XCircle className="w-4 h-4 text-white" />
-                      )}
-                    {!showResult && selectedAnswer === index && (
-                      <div className="w-3 h-3 rounded-full bg-white"></div>
-                    )}
-                  </div>
-                  {option}
-                </div>
-              </motion.button>
-            ))}
-          </div>
-
-          {showResult && (
-            <div
-              className={`mt-6 p-4 rounded-lg ${
-                selectedAnswer === demoQuestions[currentQuestion].correct
-                  ? darkMode
-                    ? "bg-green-900/30 border border-green-800"
-                    : "bg-green-50 border border-green-200"
-                  : darkMode
-                    ? "bg-red-900/30 border border-red-800"
-                    : "bg-red-50 border border-red-200"
-              }`}
-            >
-              <div className="flex items-start">
-                {selectedAnswer === demoQuestions[currentQuestion].correct ? (
-                  <CheckCircle
-                    className={`w-5 h-5 mr-2 mt-0.5 ${
-                      darkMode ? "text-green-400" : "text-green-500"
-                    }`}
-                  />
+                {selectedAnswer === currentQ.correct ? (
+                  <CheckCircle2 className="h-5 w-5 text-emerald-500 mt-0.5 shrink-0" />
                 ) : (
-                  <AlertCircle
-                    className={`w-5 h-5 mr-2 mt-0.5 ${
-                      darkMode ? "text-red-400" : "text-red-500"
-                    }`}
-                  />
+                  <AlertCircle className="h-5 w-5 text-red-500 mt-0.5 shrink-0" />
                 )}
-                <div>
+                <div className="text-sm">
                   <p
-                    className={`font-medium ${
-                      selectedAnswer === demoQuestions[currentQuestion].correct
-                        ? darkMode
-                          ? "text-green-300"
-                          : "text-green-700"
-                        : darkMode
-                          ? "text-red-300"
-                          : "text-red-700"
+                    className={`font-bold ${
+                      selectedAnswer === currentQ.correct
+                        ? "text-emerald-700 dark:text-emerald-300"
+                        : "text-red-700 dark:text-red-300"
                     }`}
                   >
-                    {selectedAnswer === demoQuestions[currentQuestion].correct
+                    {selectedAnswer === currentQ.correct
                       ? "Correct!"
-                      : "Incorrect"}
+                      : selectedAnswer === null
+                        ? "Time's up!"
+                        : "Not quite right"}
                   </p>
-                  <p
-                    className={`text-sm mt-1 ${
-                      darkMode ? "text-gray-300" : "text-gray-600"
-                    }`}
-                  >
-                    {selectedAnswer === demoQuestions[currentQuestion].correct
-                      ? "Great job! You've selected the right answer."
-                      : `The correct answer is "${
-                          demoQuestions[currentQuestion].options[
-                            demoQuestions[currentQuestion].correct
-                          ]
-                        }".`}
+                  <p className="text-gray-600 dark:text-gray-300 mt-0.5">
+                    {selectedAnswer === currentQ.correct
+                      ? "Nice job — press Enter or click Next to continue."
+                      : `Correct answer: "${currentQ.options[currentQ.correct]}"`}
                   </p>
                 </div>
-              </div>
-            </div>
-          )}
-        </motion.div>
+              </motion.div>
+            )}
 
-        {/* Next question button */}
-        {showResult && (
-          <div className="flex justify-center">
-            <motion.button
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={handleNextQuestion}
-              className="px-6 py-3 rounded-xl flex items-center font-medium bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg"
-            >
-              {currentQuestion < demoQuestions.length - 1 ? (
-                <>
-                  Next Question
-                  <ChevronRight className="w-5 h-5 ml-1" />
-                </>
+            {/* Footer Controls */}
+            <div className="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-gray-800">
+              <span className="text-xs text-gray-400 hidden sm:inline">
+                Tip: Press <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 font-mono">1</kbd>–
+                <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 font-mono">4</kbd> to answer ·{" "}
+                <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 font-mono">Enter</kbd> for next
+              </span>
+
+              {showResult ? (
+                <Button
+                  type="button"
+                  onClick={handleNextQuestion}
+                  className="ml-auto bg-blue-600 hover:bg-blue-700 text-white px-6"
+                >
+                  {currentQuestion < demoQuestions.length - 1 ? (
+                    <>
+                      Next Question
+                      <ChevronRight className="h-4 w-4 ml-1" />
+                    </>
+                  ) : (
+                    <>
+                      Finish &amp; View Results
+                      <CheckCircle2 className="h-4 w-4 ml-1.5" />
+                    </>
+                  )}
+                </Button>
               ) : (
-                <>
-                  Complete Quiz
-                  <CheckCircle className="w-5 h-5 ml-1" />
-                </>
+                <span className="ml-auto text-xs text-gray-400">
+                  Select an option to continue
+                </span>
               )}
-            </motion.button>
-          </div>
-        )}
+            </div>
+          </motion.div>
+        </AnimatePresence>
       </div>
     </div>
   );

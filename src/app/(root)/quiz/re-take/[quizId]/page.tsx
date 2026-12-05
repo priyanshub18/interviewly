@@ -755,315 +755,95 @@ export default function QuizPage() {
 
   // Quiz intro screen
   if (!quizStarted) {
+    const timePerQ =
+      quizConfig.difficulty === "easy"
+        ? 15
+        : quizConfig.difficulty === "hard"
+          ? 35
+          : 25;
+    const totalSeconds = (quiz.questions?.length || 0) * timePerQ;
+
     return (
-      <div
-        className={`min-h-screen py-16 px-4 sm:px-6 lg:px-8 transition-colors duration-300 ${darkMode ? "" : ""} mt-16`}
-      >
-        {/* Theme toggle */}
-        <div className="fixed top-6 right-6">
-          <motion.button
-            whileHover={{ scale: 1.1 }}
-            whileTap={{ scale: 0.9 }}
-            onClick={toggleTheme}
-            className={`p-2 rounded-full ${
-              darkMode
-                ? "bg-gray-800 text-gray-400 hover:text-yellow-400"
-                : "bg-white text-gray-600 hover:text-blue-500 shadow-md"
-            }`}
+      <div className="min-h-screen bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 pt-24 pb-16 px-4 sm:px-6">
+        <div className="max-w-3xl mx-auto space-y-6">
+          <button
+            type="button"
+            onClick={() => router.push("/quiz/view")}
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
           >
-            {darkMode ? (
-              <Sun className="w-5 h-5" />
-            ) : (
-              <Moon className="w-5 h-5" />
-            )}
-          </motion.button>
-        </div>
+            <ChevronLeft className="w-4 h-4" />
+            Back to My Quizzes
+          </button>
 
-        <div className="max-w-4xl mx-auto">
-          {/* Header */}
-          <motion.div
-            initial={{ y: -20, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            className="text-center mb-8"
-          >
-            <div className="inline-block mb-4">
-              <div
-                className={`w-16 h-16 bg-gradient-to-r from-blue-500 to-indigo-600 rounded-full flex items-center justify-center shadow-lg mx-auto`}
-              >
-                <Brain className="w-8 h-8 text-white" />
+          <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-sm overflow-hidden">
+            <div className="p-6 sm:p-8 border-b border-gray-100 dark:border-gray-800 space-y-3">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-xs font-semibold text-blue-700 dark:text-blue-300">
+                <Brain className="w-3.5 h-3.5" />
+                Quiz Retake Session
               </div>
+              <h1 className="text-2xl sm:text-4xl font-black text-gray-900 dark:text-white tracking-tight">
+                {quiz.title ||
+                  (quizConfig.topic ? `${quizConfig.topic} Quiz` : "Quiz")}
+              </h1>
+              <p className="text-sm sm:text-base text-gray-600 dark:text-gray-400">
+                {quiz.description ||
+                  `A ${quizConfig.difficulty} level quiz on ${quiz.category || quizConfig.topic || "various topics"}`}
+              </p>
             </div>
-            <h1
-              className={`text-4xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-blue-500 to-indigo-600 mb-2`}
-            >
-              {quiz.title ||
-                (quizConfig.topic ? `${quizConfig.topic} Quiz` : "Quiz")}
-            </h1>
-            <p
-              className={`text-lg ${darkMode ? "text-gray-300" : "text-gray-600"}`}
-            >
-              {quiz.description ||
-                `A ${quizConfig.difficulty} level quiz on ${quiz.category || quizConfig.topic || "various topics"}`}
-            </p>
-          </motion.div>
 
-          {/* Quiz info card */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className={`rounded-2xl p-6 mb-12 ${
-              darkMode
-                ? "bg-gray-800 shadow-md shadow-gray-900/60"
-                : "bg-white shadow-xl"
-            }`}
-          >
-            <div className="mb-6">
-              <div className="flex items-center mb-4">
-                <BookOpen
-                  className={`w-5 h-5 mr-2 ${darkMode ? "text-blue-400" : "text-blue-500"}`}
-                />
-                <h3
-                  className={`text-lg font-semibold ${darkMode ? "text-white" : "text-gray-800"}`}
-                >
-                  Quiz Details
-                </h3>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div
-                  className={`p-3 rounded-lg ${darkMode ? "bg-gray-700" : "bg-blue-50"}`}
-                >
-                  <div
-                    className={`text-sm ${darkMode ? "text-gray-400" : "text-gray-500"}`}
-                  >
-                    Category
-                  </div>
-                  <div
-                    className={`font-medium ${darkMode ? "text-white" : "text-gray-800"}`}
-                  >
-                    {quiz.category || quizConfig.topic || "General Knowledge"}
+            <div className="p-6 sm:p-8 space-y-6">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800">
+                  <div className="text-xs text-gray-500">Category</div>
+                  <div className="text-sm font-bold text-gray-900 dark:text-white mt-0.5 truncate">
+                    {quiz.category || quizConfig.topic || "General"}
                   </div>
                 </div>
-
-                <div
-                  className={`p-3 rounded-lg ${darkMode ? "bg-gray-700" : "bg-blue-50"}`}
-                >
-                  <div
-                    className={`text-sm ${darkMode ? "text-gray-400" : "text-gray-500"}`}
-                  >
-                    Difficulty
-                  </div>
-                  <div
-                    className={`font-medium ${darkMode ? "text-white" : "text-gray-800"}`}
-                  >
-                    {quizConfig.difficulty
-                      ? quizConfig.difficulty.charAt(0).toUpperCase() +
-                        quizConfig.difficulty.slice(1)
-                      : "Medium"}
+                <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800">
+                  <div className="text-xs text-gray-500">Difficulty</div>
+                  <div className="text-sm font-bold text-gray-900 dark:text-white mt-0.5 capitalize">
+                    {quizConfig.difficulty || "Medium"}
                   </div>
                 </div>
-
-                <div
-                  className={`p-3 rounded-lg ${darkMode ? "bg-gray-700" : "bg-blue-50"}`}
-                >
-                  <div
-                    className={`text-sm ${darkMode ? "text-gray-400" : "text-gray-500"}`}
-                  >
-                    Questions
-                  </div>
-                  <div
-                    className={`font-medium ${darkMode ? "text-white" : "text-gray-800"}`}
-                  >
+                <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800">
+                  <div className="text-xs text-gray-500">Questions</div>
+                  <div className="text-sm font-bold text-gray-900 dark:text-white mt-0.5">
                     {quiz.questions ? quiz.questions.length : 0} Questions
                   </div>
                 </div>
-
-                <div
-                  className={`p-3 rounded-lg ${darkMode ? "bg-gray-700" : "bg-blue-50"}`}
-                >
-                  <div
-                    className={`text-sm ${darkMode ? "text-gray-400" : "text-gray-500"}`}
-                  >
-                    Time Limit
-                  </div>
-                  <div
-                    className={`font-medium ${darkMode ? "text-white" : "text-gray-800"}`}
-                  >
-                    {(() => {
-                      // Calculate estimated time based on difficulty
-                      let timePerQuestion = 45; // Default
-                      if (quizConfig.difficulty === "easy")
-                        timePerQuestion = 15;
-                      if (quizConfig.difficulty === "medium")
-                        timePerQuestion = 25;
-                      if (quizConfig.difficulty === "hard")
-                        timePerQuestion = 35;
-
-                      const totalSeconds =
-                        (quiz.questions?.length || 0) * timePerQuestion;
-                      return formatTime(totalSeconds);
-                    })()}
+                <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800">
+                  <div className="text-xs text-gray-500">Total Time</div>
+                  <div className="text-sm font-bold text-gray-900 dark:text-white mt-0.5 font-mono">
+                    {formatTime(totalSeconds)}
                   </div>
                 </div>
               </div>
-            </div>
 
-            <div className="mb-8">
-              <div className="flex items-center mb-4">
-                <Award
-                  className={`w-5 h-5 mr-2 ${darkMode ? "text-yellow-400" : "text-yellow-500"}`}
-                />
-                <h3
-                  className={`text-lg font-semibold ${darkMode ? "text-white" : "text-gray-800"}`}
-                >
-                  Earn Badges
-                </h3>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div
-                  className={`p-3 rounded-lg ${darkMode ? "bg-gray-700" : "bg-yellow-50"} text-center`}
-                >
-                  <div className="flex flex-col items-center">
-                    <div className="text-yellow-500 mb-1">
-                      <Award className="w-5 h-5" />
-                    </div>
-                    <span
-                      className={`text-sm font-medium ${darkMode ? "text-white" : "text-gray-800"}`}
-                    >
-                      Expert
-                    </span>
-                    <span
-                      className={`text-xs ${darkMode ? "text-gray-400" : "text-gray-500"}`}
-                    >
-                      Score 90%+
-                    </span>
-                  </div>
-                </div>
-
-                <div
-                  className={`p-3 rounded-lg ${darkMode ? "bg-gray-700" : "bg-blue-50"} text-center`}
-                >
-                  <div className="flex flex-col items-center">
-                    <div className="text-blue-500 mb-1">
-                      <Timer className="w-5 h-5" />
-                    </div>
-                    <span
-                      className={`text-sm font-medium ${darkMode ? "text-white" : "text-gray-800"}`}
-                    >
-                      Speed Demon
-                    </span>
-                    <span
-                      className={`text-xs ${darkMode ? "text-gray-400" : "text-gray-500"}`}
-                    >
-                      Average
-                    </span>
-                  </div>
-                </div>
-
-                <div
-                  className={`p-3 rounded-lg ${darkMode ? "bg-gray-700" : "bg-green-50"} text-center`}
-                >
-                  <div className="flex flex-col items-center">
-                    <div className="text-green-500 mb-1">
-                      <CheckCircle className="w-5 h-5" />
-                    </div>
-                    <span
-                      className={`text-sm font-medium ${darkMode ? "text-white" : "text-gray-800"}`}
-                    >
-                      Perfect Score
-                    </span>
-                    <span
-                      className={`text-xs ${darkMode ? "text-gray-400" : "text-gray-500"}`}
-                    >
-                      100% Correct
-                    </span>
-                  </div>
+              <div className="rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/70 dark:border-blue-900/60 p-4 text-sm text-blue-800 dark:text-blue-200 flex items-start gap-3">
+                <Lightbulb className="w-5 h-5 text-blue-500 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">
+                    {timePerQ} seconds per question
+                  </p>
+                  <p className="text-xs opacity-85 mt-0.5">
+                    Your attempt will be saved to your quiz history with updated
+                    weak-area analytics and badges.
+                  </p>
                 </div>
               </div>
-            </div>
 
-            <div className="mb-8">
-              <div className="flex items-center mb-4">
-                <Lightbulb
-                  className={`w-5 h-5 mr-2 ${darkMode ? "text-blue-400" : "text-blue-500"}`}
-                />
-                <h3
-                  className={`text-lg font-semibold ${darkMode ? "text-white" : "text-gray-800"}`}
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={startQuiz}
+                  className="px-7 py-3 inline-flex items-center gap-2 rounded-xl font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-600/20 transition-all"
                 >
-                  How It Works
-                </h3>
+                  Start Retake
+                  <ChevronRight className="w-4 h-4" />
+                </button>
               </div>
-
-              <ul className="space-y-3">
-                <li
-                  className={`p-3 rounded-lg ${darkMode ? "bg-gray-700" : "bg-gray-50"} flex items-center`}
-                >
-                  <div
-                    className={`w-6 h-6 rounded-full flex items-center justify-center mr-3 ${
-                      darkMode
-                        ? "bg-blue-900 text-blue-300"
-                        : "bg-blue-100 text-blue-600"
-                    }`}
-                  >
-                    1
-                  </div>
-                  <span
-                    className={darkMode ? "text-gray-300" : "text-gray-700"}
-                  >
-                    Answer each question within the time limit
-                  </span>
-                </li>
-                <li
-                  className={`p-3 rounded-lg ${darkMode ? "bg-gray-700" : "bg-gray-50"} flex items-center`}
-                >
-                  <div
-                    className={`w-6 h-6 rounded-full flex items-center justify-center mr-3 ${
-                      darkMode
-                        ? "bg-blue-900 text-blue-300"
-                        : "bg-blue-100 text-blue-600"
-                    }`}
-                  >
-                    2
-                  </div>
-                  <span
-                    className={darkMode ? "text-gray-300" : "text-gray-700"}
-                  >
-                    See your score and performance metrics at the end
-                  </span>
-                </li>
-                <li
-                  className={`p-3 rounded-lg ${darkMode ? "bg-gray-700" : "bg-gray-50"} flex items-center`}
-                >
-                  <div
-                    className={`w-6 h-6 rounded-full flex items-center justify-center mr-3 ${
-                      darkMode
-                        ? "bg-blue-900 text-blue-300"
-                        : "bg-blue-100 text-blue-600"
-                    }`}
-                  >
-                    3
-                  </div>
-                  <span
-                    className={darkMode ? "text-gray-300" : "text-gray-700"}
-                  >
-                    Get personalized insights and improvement suggestions
-                  </span>
-                </li>
-              </ul>
             </div>
-
-            <div className="flex justify-center">
-              <motion.button
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={startQuiz}
-                className="px-8 py-3 flex items-center rounded-xl font-medium bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-700 hover:to-indigo-700 shadow-lg"
-              >
-                Start Quiz <ChevronRight className="ml-1 w-5 h-5" />
-              </motion.button>
-            </div>
-          </motion.div>
+          </div>
         </div>
       </div>
     );
@@ -1071,211 +851,216 @@ export default function QuizPage() {
 
   // Actual quiz screen
   const currentQ = quiz.questions[currentQuestion];
+  const maxQuestionTime =
+    quizConfig.difficulty === "easy"
+      ? 15
+      : quizConfig.difficulty === "hard"
+        ? 35
+        : 25;
+  const timerPercent = Math.max(
+    0,
+    Math.min(100, (timeLeft / maxQuestionTime) * 100),
+  );
+  const isLowTime = timeLeft <= 5;
+  const isWarnTime = timeLeft > 5 && timeLeft <= 10;
 
   return (
-    <div
-      className={`min-h-screen py-16 px-4 sm:px-6 lg:px-8 transition-colors duration-300 ${darkMode ? "" : ""} mt-16`}
-    >
-      {/* Theme toggle */}
-      <div className="fixed top-6 right-6">
-        <motion.button
-          whileHover={{ scale: 1.1 }}
-          whileTap={{ scale: 0.9 }}
-          onClick={toggleTheme}
-          className={`p-2 rounded-full ${
-            darkMode
-              ? "bg-gray-800 text-gray-400 hover:text-yellow-400"
-              : "bg-white text-gray-600 hover:text-blue-500 shadow-md"
-          }`}
-        >
-          {darkMode ? (
-            <Sun className="w-5 h-5" />
-          ) : (
-            <Moon className="w-5 h-5" />
-          )}
-        </motion.button>
-      </div>
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 pt-24 pb-16 px-4 sm:px-6">
+      <div className="max-w-3xl mx-auto space-y-5">
+        {/* Top Assessment HUD */}
+        <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-4 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300">
+                  {quizConfig.difficulty || "medium"}
+                </span>
+                <span className="text-xs text-gray-500 dark:text-gray-400">
+                  Question {currentQuestion + 1} of {quiz.questions.length}
+                </span>
+              </div>
+              <h1 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white truncate mt-0.5">
+                {quiz.title || `${quizConfig.topic} Quiz`}
+              </h1>
+            </div>
 
-      <div className="max-w-4xl mx-auto">
-        {/* Progress bar */}
-        <div className="mb-6">
-          <div className="flex justify-between items-center mb-2">
-            <span
-              className={`text-sm font-medium ${darkMode ? "text-gray-300" : "text-gray-600"}`}
-            >
-              Question {currentQuestion + 1} of {quiz.questions.length}
-            </span>
-            <div className="flex items-center">
-              <Timer
-                className={`w-4 h-4 mr-1 ${
-                  timeLeft < 10
-                    ? "text-red-500 animate-pulse"
-                    : darkMode
-                      ? "text-blue-400"
-                      : "text-blue-500"
-                }`}
-              />
-              <span
-                className={`text-sm font-medium ${
-                  timeLeft < 10
-                    ? "text-red-500"
-                    : darkMode
-                      ? "text-gray-300"
-                      : "text-gray-600"
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+                <Award className="h-3.5 w-3.5" />
+                {quizResults.score}/{quiz.questions.length}
+              </div>
+
+              <div
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-mono text-sm font-bold border transition-colors ${
+                  isLowTime
+                    ? "bg-red-50 dark:bg-red-950/50 border-red-300 dark:border-red-800 text-red-600 dark:text-red-400 animate-pulse"
+                    : isWarnTime
+                      ? "bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800 text-amber-600 dark:text-amber-400"
+                      : "bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-100"
                 }`}
               >
+                <Timer className="h-4 w-4" />
                 {formatTime(timeLeft)}
-              </span>
+              </div>
             </div>
           </div>
-          <div
-            className={`w-full h-2 rounded-full ${darkMode ? "bg-gray-700" : "bg-gray-200"}`}
-          >
+
+          {/* Accurate Countdown Progress Bar */}
+          <div className="h-1.5 w-full bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden">
             <div
-              className="h-2 rounded-full bg-gradient-to-r from-blue-500 to-indigo-600 transition-all duration-300"
-              style={{
-                width: `${((currentQuestion + 1) / quiz.questions.length) * 100}%`,
-              }}
-            ></div>
+              className={`h-full rounded-full transition-all duration-1000 ease-linear ${
+                isLowTime
+                  ? "bg-red-500"
+                  : isWarnTime
+                    ? "bg-amber-500"
+                    : "bg-blue-600"
+              }`}
+              style={{ width: `${timerPercent}%` }}
+            />
+          </div>
+
+          {/* Question Stepper Dots */}
+          <div className="flex items-center gap-1.5 pt-0.5">
+            {quiz.questions.map((_, idx) => {
+              const ans = quizResults.answers[idx];
+              const isCurrent = idx === currentQuestion;
+              let color = "bg-gray-200 dark:bg-gray-800";
+              if (ans) {
+                color = ans.isCorrect ? "bg-emerald-500" : "bg-red-500";
+              } else if (isCurrent) {
+                color = "bg-blue-500";
+              }
+              return (
+                <div
+                  key={idx}
+                  className={`h-1.5 flex-1 rounded-full transition-all ${color} ${
+                    isCurrent ? "ring-2 ring-blue-400/40" : ""
+                  }`}
+                />
+              );
+            })}
           </div>
         </div>
 
-        {/* Question card */}
+        {/* Question Card */}
         <motion.div
           key={currentQuestion}
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -20 }}
-          transition={{ duration: 0.3 }}
-          className={`rounded-2xl p-6 mb-4 ${
-            darkMode
-              ? "bg-gray-800 shadow-md shadow-gray-900/60"
-              : "bg-white shadow-xl"
-          }`}
+          transition={{ duration: 0.2 }}
+          className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-6 sm:p-8 shadow-sm space-y-6"
         >
-          <h2
-            className={`text-xl font-semibold mb-6 ${darkMode ? "text-gray-100" : "text-gray-800"}`}
-          >
+          <h2 className="text-lg sm:text-2xl font-bold text-gray-900 dark:text-white leading-snug">
             {currentQ.question}
           </h2>
 
           <div className="space-y-3">
-            {currentQ.options.map((option, index) => (
-              <div
-                key={index}
-                onClick={() => !showResult && handleSelectAnswer(index)}
-                className={`p-4 rounded-xl cursor-pointer transition-all duration-200 ${
-                  showResult
-                    ? index === currentQ.correct
-                      ? darkMode
-                        ? "bg-green-900/40 border border-green-700"
-                        : "bg-green-50 border border-green-200"
-                      : selectedAnswer === index
-                        ? darkMode
-                          ? "bg-red-900/40 border border-red-700"
-                          : "bg-red-50 border border-red-200"
-                        : darkMode
-                          ? "bg-gray-700"
-                          : "bg-gray-50"
-                    : selectedAnswer === index
-                      ? darkMode
-                        ? "bg-blue-900/40 border border-blue-700"
-                        : "bg-blue-50 border border-blue-200"
-                      : darkMode
-                        ? "bg-gray-700 hover:bg-gray-600"
-                        : "bg-gray-50 hover:bg-gray-100"
-                }`}
-              >
-                <div className="flex items-center">
-                  <div
-                    className={`flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center mr-3 ${
-                      showResult
-                        ? index === currentQ.correct
-                          ? darkMode
-                            ? "bg-green-900 text-green-300"
-                            : "bg-green-100 text-green-600"
-                          : selectedAnswer === index
-                            ? darkMode
-                              ? "bg-red-900 text-red-300"
-                              : "bg-red-100 text-red-600"
-                            : darkMode
-                              ? "bg-gray-600 text-gray-300"
-                              : "bg-gray-200 text-gray-600"
-                        : selectedAnswer === index
-                          ? darkMode
-                            ? "bg-blue-900 text-blue-300"
-                            : "bg-blue-100 text-blue-600"
-                          : darkMode
-                            ? "bg-gray-600 text-gray-300"
-                            : "bg-gray-200 text-gray-600"
-                    }`}
-                  >
-                    {["A", "B", "C", "D"][index]}
-                  </div>
+            {currentQ.options.map((option, index) => {
+              const letter = ["A", "B", "C", "D", "E", "F"][index] ?? index + 1;
+              const isCorrectOption = index === currentQ.correct;
+              const isSelected = selectedAnswer === index;
+
+              let cardStyle =
+                "bg-gray-50 dark:bg-gray-950/70 border-gray-200 dark:border-gray-800 text-gray-800 dark:text-gray-100 hover:border-blue-500 hover:bg-blue-50/50 dark:hover:bg-blue-950/30";
+              let badgeStyle =
+                "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700";
+
+              if (showResult && isCorrectOption) {
+                cardStyle =
+                  "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-900 dark:text-emerald-100";
+                badgeStyle = "bg-emerald-500 text-white border-emerald-500";
+              } else if (showResult && isSelected && !isCorrectOption) {
+                cardStyle =
+                  "bg-red-50 dark:bg-red-950/40 border-red-500 text-red-900 dark:text-red-100";
+                badgeStyle = "bg-red-500 text-white border-red-500";
+              } else if (showResult) {
+                cardStyle =
+                  "bg-gray-50/50 dark:bg-gray-950/40 border-gray-200/60 dark:border-gray-800/60 text-gray-400 dark:text-gray-500 opacity-70";
+              }
+
+              return (
+                <button
+                  key={index}
+                  type="button"
+                  disabled={showResult}
+                  onClick={() => !showResult && handleSelectAnswer(index)}
+                  className={`w-full p-4 rounded-xl border text-left transition-all flex items-center gap-3.5 ${cardStyle} ${
+                    showResult ? "cursor-default" : "cursor-pointer"
+                  }`}
+                >
                   <span
-                    className={`${
-                      showResult
-                        ? index === currentQ.correct
-                          ? darkMode
-                            ? "text-green-300"
-                            : "text-green-800"
-                          : selectedAnswer === index
-                            ? darkMode
-                              ? "text-red-300"
-                              : "text-red-800"
-                            : darkMode
-                              ? "text-gray-300"
-                              : "text-gray-700"
-                        : darkMode
-                          ? "text-gray-300"
-                          : "text-gray-700"
-                    }`}
+                    className={`w-8 h-8 rounded-lg border text-xs font-bold flex items-center justify-center shrink-0 transition-colors ${badgeStyle}`}
                   >
+                    {letter}
+                  </span>
+                  <span className="flex-1 text-sm sm:text-base font-medium leading-snug">
                     {option}
                   </span>
-                  {showResult && index === currentQ.correct && (
-                    <CheckCircle
-                      className={`ml-auto w-5 h-5 ${
-                        darkMode ? "text-green-400" : "text-green-500"
-                      }`}
-                    />
+                  {showResult && isCorrectOption && (
+                    <CheckCircle className="h-5 w-5 text-emerald-500 shrink-0" />
                   )}
-                  {showResult &&
-                    selectedAnswer === index &&
-                    index !== currentQ.correct && (
-                      <XCircle
-                        className={`ml-auto w-5 h-5 ${
-                          darkMode ? "text-red-400" : "text-red-500"
-                        }`}
-                      />
-                    )}
-                </div>
+                  {showResult && isSelected && !isCorrectOption && (
+                    <XCircle className="h-5 w-5 text-red-500 shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {showResult && (
+            <div
+              className={`p-4 rounded-xl border flex items-start gap-3 ${
+                selectedAnswer === currentQ.correct
+                  ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/70"
+                  : "bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-800/70"
+              }`}
+            >
+              {selectedAnswer === currentQ.correct ? (
+                <CheckCircle className="h-5 w-5 text-emerald-500 mt-0.5 shrink-0" />
+              ) : (
+                <AlertCircle className="h-5 w-5 text-red-500 mt-0.5 shrink-0" />
+              )}
+              <div className="text-sm">
+                <p
+                  className={`font-bold ${
+                    selectedAnswer === currentQ.correct
+                      ? "text-emerald-700 dark:text-emerald-300"
+                      : "text-red-700 dark:text-red-300"
+                  }`}
+                >
+                  {selectedAnswer === currentQ.correct
+                    ? "Correct!"
+                    : selectedAnswer === null
+                      ? "Time's up!"
+                      : "Incorrect"}
+                </p>
+                <p className="text-gray-600 dark:text-gray-300 mt-0.5">
+                  {selectedAnswer === currentQ.correct
+                    ? "Great answer — click Next to continue."
+                    : `Correct answer: "${currentQ.options[currentQ.correct]}"`}
+                </p>
               </div>
-            ))}
+            </div>
+          )}
+
+          <div className="flex justify-end pt-2 border-t border-gray-100 dark:border-gray-800">
+            <button
+              type="button"
+              onClick={handleNextQuestion}
+              disabled={!showResult}
+              className={`px-6 py-2.5 inline-flex items-center gap-1.5 rounded-xl text-sm font-semibold transition-all ${
+                showResult
+                  ? "bg-blue-600 hover:bg-blue-700 text-white shadow-sm"
+                  : "bg-gray-200 dark:bg-gray-800 text-gray-400 cursor-not-allowed"
+              }`}
+            >
+              {currentQuestion < quiz.questions.length - 1
+                ? "Next Question"
+                : "Finish Quiz"}
+              <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
         </motion.div>
-
-        {/* Next button */}
-        <div className="flex justify-end">
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={handleNextQuestion}
-            disabled={!showResult}
-            className={`px-6 py-2 flex items-center rounded-xl font-medium ${
-              showResult
-                ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-700 hover:to-indigo-700 shadow-lg"
-                : darkMode
-                  ? "bg-gray-700 text-gray-400 cursor-not-allowed"
-                  : "bg-gray-200 text-gray-400 cursor-not-allowed"
-            }`}
-          >
-            {currentQuestion < quiz.questions.length - 1
-              ? "Next Question"
-              : "Finish Quiz"}
-            <ChevronRight className="ml-1 w-5 h-5" />
-          </motion.button>
-        </div>
       </div>
     </div>
   );
