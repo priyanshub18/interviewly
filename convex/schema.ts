@@ -47,9 +47,7 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   })
-    .index("by_clerk_id", ["clerkId"])
-    .index("by_email", ["email"])
-    .index("by_role", ["role"]),
+    .index("by_clerk_id", ["clerkId"]),
 
   companies: defineTable({
     name: v.string(),
@@ -82,12 +80,10 @@ export default defineSchema({
     deadline: v.optional(v.number()),
     applicationsCount: v.number(),
   })
-    .index("by_company_id", ["companyId"])
     .index("by_posted_by_ref", ["postedByRef"])
     .index("by_status", ["status"])
     .index("by_status_and_type", ["status", "type"])
-    .index("by_status_and_level", ["status", "experienceLevel"])
-    .index("by_posted_at", ["postedAt"]),
+    .index("by_status_and_level", ["status", "experienceLevel"]),
 
   jobApplications: defineTable({
     jobId: v.id("jobs"),
@@ -102,10 +98,7 @@ export default defineSchema({
   })
     .index("by_job_id", ["jobId"])
     .index("by_applicant_ref", ["applicantRef"])
-    .index("by_job_and_applicant_ref", ["jobId", "applicantRef"])
-    .index("by_job_and_status", ["jobId", "status"])
-    .index("by_status", ["status"])
-    .index("by_applied_at", ["appliedAt"]),
+    .index("by_job_and_applicant_ref", ["jobId", "applicantRef"]),
 
   // =========================================================================
   // 3. LIVE INTERVIEWS, PARTICIPANTS, CODING PROBLEMS & FEEDBACK
@@ -121,11 +114,8 @@ export default defineSchema({
     status: interviewStatusValidator,
     streamCallId: v.string(),
   })
-    .index("by_candidate_ref", ["candidateRef"])
     .index("by_candidate_ref_and_status", ["candidateRef", "status"])
-    .index("by_job_id", ["jobId"])
     .index("by_stream_id", ["streamCallId"])
-    .index("by_status", ["status"])
     .index("by_status_and_time", ["status", "startTime"]),
 
   // M:N join table: Interviews <-> Users (candidates & interviewers)
@@ -136,8 +126,6 @@ export default defineSchema({
     joinedAt: v.number(),
   })
     .index("by_interview", ["interviewId"])
-    .index("by_user_ref", ["userRef"])
-    .index("by_interview_and_user", ["interviewId", "userRef"])
     .index("by_user_and_role", ["userRef", "role"]),
 
   questions: defineTable({
@@ -163,8 +151,7 @@ export default defineSchema({
     createdByRef: v.optional(v.id("users")),
     createdAt: v.number(),
   })
-    .index("by_qid", ["q_id", "number"])
-    .index("by_difficulty", ["difficulty"]),
+    .index("by_qid", ["q_id"]),
 
   // M:N join table: Interviews <-> Coding Questions
   interviewQuestions: defineTable({
@@ -172,9 +159,7 @@ export default defineSchema({
     questionId: v.id("questions"),
     order: v.number(),
   })
-    .index("by_interview", ["interviewId"])
-    .index("by_question", ["questionId"])
-    .index("by_interview_and_question", ["interviewId", "questionId"]),
+    .index("by_interview", ["interviewId", "order"]),
 
   // Real-time collaborative code state synced via Convex reactive queries
   interviewCodeSessions: defineTable({
@@ -190,8 +175,7 @@ export default defineSchema({
     clientSessionId: v.string(),
     updatedAt: v.number(),
   })
-    .index("by_stream_call_id", ["streamCallId"])
-    .index("by_interview_id", ["interviewId"]),
+    .index("by_stream_call_id", ["streamCallId"]),
 
   // Private interviewer notes persisted per interview call
   interviewNotes: defineTable({
@@ -209,9 +193,7 @@ export default defineSchema({
     ),
     elapsedTime: v.number(),
     updatedAt: v.number(),
-  })
-    .index("by_stream_call_id", ["streamCallId"])
-    .index("by_interview_id", ["interviewId"]),
+  }).index("by_stream_call_id", ["streamCallId"]),
 
   comments: defineTable({
     interviewId: v.id("interviews"),
@@ -219,10 +201,7 @@ export default defineSchema({
     content: v.string(),
     rating: v.number(),
     createdAt: v.number(),
-  })
-    .index("by_interview_id", ["interviewId"])
-    .index("by_interviewer_ref", ["interviewerRef"])
-    .index("by_interview_and_interviewer", ["interviewId", "interviewerRef"]),
+  }).index("by_interview_id", ["interviewId"]),
 
   // =========================================================================
   // 4. LEARNING & PREPARATION DOMAIN (FLASHCARDS, QUIZZES, STUDY PLANS)
@@ -232,9 +211,7 @@ export default defineSchema({
     name: v.string(),
     slug: v.string(),
     createdAt: v.number(),
-  })
-    .index("by_user_ref", ["userRef"])
-    .index("by_user_and_slug", ["userRef", "slug"]),
+  }).index("by_user_and_slug", ["userRef", "slug"]),
 
   flashcardItems: defineTable({
     userRef: v.id("users"),
@@ -244,10 +221,7 @@ export default defineSchema({
     answer: v.string(),
     createdAt: v.number(),
     updatedAt: v.number(),
-  })
-    .index("by_user_ref", ["userRef"])
-    .index("by_deck_id", ["deckId"])
-    .index("by_user_and_deck", ["userRef", "deckId"]),
+  }).index("by_user_and_deck", ["userRef", "deckId"]),
 
   quizzes: defineTable({
     userRef: v.id("users"),
@@ -266,7 +240,6 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_user_ref", ["userRef"])
-    .index("by_user_ref_and_category", ["userRef", "category"])
     .index("by_quizId", ["quizId"]),
 
   quizAttempts: defineTable({
@@ -282,8 +255,6 @@ export default defineSchema({
     timeSpent: v.string(),
     answers: v.array(quizAttemptAnswerValidator),
   })
-    .index("by_quiz_ref", ["quizRef"])
-    .index("by_user_ref", ["userRef"])
     .index("by_quiz_and_attempt", ["quizRef", "attemptNumber"]),
 
   studyPlans: defineTable({
@@ -301,11 +272,7 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   })
-    .index("by_user_ref", ["userRef"])
-    .index("by_user_ref_and_created_at", ["userRef", "createdAt"])
-    .index("by_company_id", ["companyId"])
-    .index("by_created_at", ["createdAt"])
-    .index("by_updated_at", ["updatedAt"]),
+    .index("by_user_ref_and_created_at", ["userRef", "createdAt"]),
 
   // =========================================================================
   // 5. AI VOICE-TO-VOICE INTERVIEWER DOMAIN
@@ -324,10 +291,7 @@ export default defineSchema({
     createdAt: v.number(),
     completedAt: v.optional(v.number()),
   })
-    .index("by_user_ref", ["userRef"])
-    .index("by_user_ref_and_status", ["userRef", "status"])
-    .index("by_company_id", ["companyId"])
-    .index("by_created_at", ["createdAt"]),
+    .index("by_user_ref", ["userRef"]),
 
   aiInterviewTurns: defineTable({
     aiInterviewId: v.id("aiInterviews"),
@@ -337,18 +301,14 @@ export default defineSchema({
     text: v.string(),
     topic: v.optional(v.string()),
     timestamp: v.number(),
-  })
-    .index("by_ai_interview", ["aiInterviewId"])
-    .index("by_ai_interview_and_index", ["aiInterviewId", "turnIndex"]),
+  }).index("by_ai_interview_and_index", ["aiInterviewId", "turnIndex"]),
 
   aiInterviewReports: defineTable({
     aiInterviewId: v.id("aiInterviews"),
     userRef: v.id("users"),
     ...aiReportFieldsValidator,
     createdAt: v.number(),
-  })
-    .index("by_ai_interview", ["aiInterviewId"])
-    .index("by_user_ref", ["userRef"]),
+  }).index("by_ai_interview", ["aiInterviewId"]),
 
   // =========================================================================
   // 6. NOTIFICATIONS & ACTIVITY AUDIT STREAM
@@ -381,9 +341,6 @@ export default defineSchema({
     .index("by_user_ref", ["userRef"])
     .index("by_user_ref_and_read", ["userRef", "isRead"])
     .index("by_user_ref_and_target", ["userRef", "target"])
-    .index("by_user_ref_and_type", ["userRef", "type"])
     .index("by_job_id", ["jobId"])
-    .index("by_application_id", ["applicationId"])
-    .index("by_interview_id", ["interviewId"])
-    .index("by_created_at", ["createdAt"]),
+    .index("by_application_id", ["applicationId"]),
 });

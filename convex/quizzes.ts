@@ -89,16 +89,13 @@ export const saveQuizRecord = mutation({
         throw new Error("Unauthorized to update this quiz");
       }
 
-      const existingAttempts = await ctx.db
+      const latestAttempt = await ctx.db
         .query("quizAttempts")
-        .withIndex("by_quiz_ref", (q) => q.eq("quizRef", existing._id))
-        .collect();
+        .withIndex("by_quiz_and_attempt", (q) => q.eq("quizRef", existing._id))
+        .order("desc")
+        .first();
 
-      let nextAttemptNumber =
-        existingAttempts.reduce(
-          (max, item) => Math.max(max, item.attemptNumber),
-          0,
-        ) + 1;
+      let nextAttemptNumber = (latestAttempt?.attemptNumber ?? 0) + 1;
 
       await ctx.db.patch(existing._id, {
         title: args.title,

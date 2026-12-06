@@ -298,13 +298,12 @@ export const getActivitiesByType = query({
       return { activities: [], total: 0, hasMore: false };
     }
 
-    const activities = await ctx.db
+    const allUserActivities = await ctx.db
       .query("activities")
-      .withIndex("by_user_ref_and_type", (q) =>
-        q.eq("userRef", user._id).eq("type", args.type),
-      )
+      .withIndex("by_user_ref", (q) => q.eq("userRef", user._id))
       .order("desc")
       .collect();
+    const activities = allUserActivities.filter((a) => a.type === args.type);
 
     const offset = args.offset || 0;
     const limit = args.limit || 10;

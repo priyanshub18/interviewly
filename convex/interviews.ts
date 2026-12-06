@@ -65,7 +65,9 @@ export const getMyInterviews = query({
 
     const interviews = await ctx.db
       .query("interviews")
-      .withIndex("by_candidate_ref", (q) => q.eq("candidateRef", user._id))
+      .withIndex("by_candidate_ref_and_status", (q) =>
+        q.eq("candidateRef", user._id),
+      )
       .collect();
 
     return await Promise.all(interviews.map((i) => hydrateInterview(ctx, i)));

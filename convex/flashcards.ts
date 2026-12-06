@@ -64,11 +64,11 @@ export const getFlashcardsByUser = query({
     const [decks, items] = await Promise.all([
       ctx.db
         .query("flashcardDecks")
-        .withIndex("by_user_ref", (q) => q.eq("userRef", user._id))
+        .withIndex("by_user_and_slug", (q) => q.eq("userRef", user._id))
         .collect(),
       ctx.db
         .query("flashcardItems")
-        .withIndex("by_user_ref", (q) => q.eq("userRef", user._id))
+        .withIndex("by_user_and_deck", (q) => q.eq("userRef", user._id))
         .collect(),
     ]);
 
@@ -95,7 +95,7 @@ export const getCategoriesByUser = query({
 
     const decks = await ctx.db
       .query("flashcardDecks")
-      .withIndex("by_user_ref", (q) => q.eq("userRef", user._id))
+      .withIndex("by_user_and_slug", (q) => q.eq("userRef", user._id))
       .collect();
 
     return decks.map((d) => d.name);
@@ -123,7 +123,7 @@ export const deleteFlashcard = mutation({
     if (!target) {
       const items = await ctx.db
         .query("flashcardItems")
-        .withIndex("by_user_ref", (q) => q.eq("userRef", user._id))
+        .withIndex("by_user_and_deck", (q) => q.eq("userRef", user._id))
         .collect();
       target =
         items.find(
@@ -141,7 +141,9 @@ export const deleteFlashcard = mutation({
     // Clean up empty deck automatically so categories never go stale
     const remainingInDeck = await ctx.db
       .query("flashcardItems")
-      .withIndex("by_deck_id", (q) => q.eq("deckId", deckId))
+      .withIndex("by_user_and_deck", (q) =>
+        q.eq("userRef", user._id).eq("deckId", deckId),
+      )
       .first();
 
     if (!remainingInDeck) {
@@ -177,7 +179,7 @@ export const editFlashcard = mutation({
     if (!target) {
       const items = await ctx.db
         .query("flashcardItems")
-        .withIndex("by_user_ref", (q) => q.eq("userRef", user._id))
+        .withIndex("by_user_and_deck", (q) => q.eq("userRef", user._id))
         .collect();
       target =
         items.find(
@@ -226,7 +228,9 @@ export const editFlashcard = mutation({
     if (oldDeckId !== newDeckId) {
       const remainingInOldDeck = await ctx.db
         .query("flashcardItems")
-        .withIndex("by_deck_id", (q) => q.eq("deckId", oldDeckId))
+        .withIndex("by_user_and_deck", (q) =>
+          q.eq("userRef", user._id).eq("deckId", oldDeckId),
+        )
         .first();
       if (!remainingInOldDeck) {
         await ctx.db.delete(oldDeckId);

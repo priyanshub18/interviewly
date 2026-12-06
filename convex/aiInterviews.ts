@@ -277,7 +277,9 @@ export const deleteAIInterview = mutation({
     const [turns, reports] = await Promise.all([
       ctx.db
         .query("aiInterviewTurns")
-        .withIndex("by_ai_interview", (q) => q.eq("aiInterviewId", args.id))
+        .withIndex("by_ai_interview_and_index", (q) =>
+          q.eq("aiInterviewId", args.id),
+        )
         .collect(),
       ctx.db
         .query("aiInterviewReports")
